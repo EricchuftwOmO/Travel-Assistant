@@ -6,7 +6,11 @@ export default function Modal({ title, onClose, children, footer, wide = false }
 
   useEffect(() => {
     const dialog = ref.current;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+      // showModal focuses the first control (the close button); a field marked data-autofocus wins.
+      dialog.querySelector('[data-autofocus]')?.focus();
+    }
     const handleCancel = (event) => {
       event.preventDefault();
       onClose();

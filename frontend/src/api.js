@@ -321,3 +321,62 @@ export const adviceApi = {
       { tripId, topic, prompt }
     ).then((d) => d.askAdvice),
 };
+
+// ---------- Shared expenses (members, expenses and who owes whom, all in the Trip Service) ----------
+
+const EXPENSE_FIELDS =
+  'id title amount currency category spentOn createdAt paidBy { memberId name } shares { memberId name amount }';
+const BALANCE_FIELDS =
+  'currency total members { memberId name paid owed net } settlements { fromMemberId fromName toMemberId toName amount }';
+
+export const expensesApi = {
+  // Members, expenses and balances of a trip in one request
+  load: (tripId) =>
+    gql(
+      `query TripExpenses($id: ID!) {
+        trip(id: $id) {
+          id
+          members { id name }
+          expenses { ${EXPENSE_FIELDS} }
+          balances { ${BALANCE_FIELDS} }
+        }
+      }`,
+      { id: tripId }
+    ).then((d) => {
+      if (!d.trip) throw new ApiError(404, 'Trip not found');
+      return d.trip;
+    }),
+
+  addMember: (tripId, name) =>
+    gql('mutation AddMember($tripId: ID!, $name: String!) { addTripMember(tripId: $tripId, name: $name) { id name } }', {
+      tripId,
+      name,
+    }).then((d) => d.addTripMember),
+
+  removeMember: (tripId, memberId) =>
+    gql('mutation RemoveMember($tripId: ID!, $memberId: ID!) { removeTripMember(tripId: $tripId, memberId: $memberId) }', {
+      tripId,
+      memberId,
+    }),
+
+  // input: { title, amount, currency, category, spentOn, paidBy, splitAmong? | shares? }
+  add: (tripId, input) =>
+    gql(
+      `mutation AddExpense($tripId: ID!, $input: ExpenseInput!) { addExpense(tripId: $tripId, input: $input) { ${EXPENSE_FIELDS} } }`,
+      { tripId, input }
+    ).then((d) => d.addExpense),
+
+  update: (tripId, expenseId, input) =>
+    gql(
+      `mutation UpdateExpense($tripId: ID!, $expenseId: ID!, $input: ExpenseInput!) {
+        updateExpense(tripId: $tripId, expenseId: $expenseId, input: $input) { ${EXPENSE_FIELDS} }
+      }`,
+      { tripId, expenseId, input }
+    ).then((d) => d.updateExpense),
+
+  remove: (tripId, expenseId) =>
+    gql('mutation DeleteExpense($tripId: ID!, $expenseId: ID!) { deleteExpense(tripId: $tripId, expenseId: $expenseId) }', {
+      tripId,
+      expenseId,
+    }),
+};
