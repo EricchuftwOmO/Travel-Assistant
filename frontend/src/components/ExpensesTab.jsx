@@ -194,8 +194,9 @@ function BalancesCard({ balances }) {
   );
 }
 
-// The people who share the costs. The owner adds and removes them by name; sharing the trip with an
-// account (Share, at the top of the trip) adds that person here too. Others see the list only.
+// The people who share the costs. The trip owner is always one of them (and cannot be removed); the owner
+// adds and removes the others by name, and sharing the trip with an account (Share, at the top of the trip)
+// adds that person here too. Others see the list only.
 function MembersCard({ trip, members, onChanged }) {
   const { user } = useAuth();
   const isOwner = trip.role === 'owner';
@@ -238,7 +239,7 @@ function MembersCard({ trip, members, onChanged }) {
       </h2>
       <p className="muted small">
         {isOwner
-          ? "Everyone who shares the costs, you included. They don't need an account; to let someone add expenses themselves, share the trip with them (Share, at the top)."
+          ? "Everyone who shares the costs. They don't need an account; to let someone add expenses themselves, share the trip with them (Share, at the top)."
           : "Everyone who shares the costs. Only the trip's owner can add or remove people."}
       </p>
       <ErrorMessage error={error} />
@@ -246,6 +247,7 @@ function MembersCard({ trip, members, onChanged }) {
         <ul className="plain-list member-list">
           {members.map((member) => {
             const isYou = member.userId != null && String(member.userId) === String(user?.id);
+            const isTripOwner = member.userId != null && String(member.userId) === String(trip.ownerId);
             return (
               <li key={member.id} className="row-item">
                 <span className="member-name">
@@ -254,13 +256,17 @@ function MembersCard({ trip, members, onChanged }) {
                     {member.name}
                     {isYou && <span className="muted"> (you)</span>}
                   </span>
-                  {member.userId != null && (
-                    <span className="badge badge-shared" title={`The trip is shared with ${member.email}`}>
-                      Shared
-                    </span>
+                  {isTripOwner ? (
+                    <span className="badge badge-shared">Owner</span>
+                  ) : (
+                    member.userId != null && (
+                      <span className="badge badge-shared" title={`The trip is shared with ${member.email}`}>
+                        Shared
+                      </span>
+                    )
                   )}
                 </span>
-                {isOwner && (
+                {isOwner && !isTripOwner && (
                   <button type="button" className="icon-btn danger" aria-label={`Remove ${member.name}`} onClick={() => remove(member)}>
                     ✕
                   </button>

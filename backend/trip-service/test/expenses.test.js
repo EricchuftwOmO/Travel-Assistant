@@ -3,7 +3,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { toCents, splitEvenly, computeBalances } = require('../src/helpers/expenses');
+const { toCents, splitEvenly, computeBalances, planOwnerMember } = require('../src/helpers/expenses');
 const {
   validateExpense,
   validateMember,
@@ -160,4 +160,28 @@ test('validateMemberLink: an email links the member, null unlinks, anything else
   assert.deepEqual(validateMemberLink({ body: { email: null } }), { email: null });
   assert.ok(problems(validateMemberLink, {}).some((d) => /email is required/.test(d)));
   assert.ok(problems(validateMemberLink, { email: 'carol' }).some((d) => /valid email/.test(d)));
+});
+
+test('planOwnerMember: the owner is linked once, matched by name, or added', () => {
+  const owner = { id: 7, name: 'Alice Chen', firstName: 'Alice', email: 'alice@example.com' };
+  assert.deepEqual(planOwnerMember([{ id: 1, name: 'Bob', userId: 2 }, { id: 2, name: 'Alice Chen', userId: 7 }], owner), {
+    action: 'none',
+  });
+  // Added by hand before, with no account: that person is the owner.
+  assert.deepEqual(planOwnerMember([{ id: 3, name: 'alice chen', userId: null }], owner), { action: 'link', memberId: 3 });
+  assert.deepEqual(planOwnerMember([{ id: 4, name: 'Bob', userId: null }], owner), { action: 'add', name: 'Alice Chen' });
+  assert.deepEqual(planOwnerMember([], owner), { action: 'add', name: 'Alice Chen' });
+  // Added by hand with the first name only; the full name wins when both are there.
+  assert.deepEqual(planOwnerMember([{ id: 6, name: 'ALICE', userId: null }], owner), { action: 'link', memberId: 6 });
+  assert.deepEqual(
+    planOwnerMember([{ id: 6, name: 'Alice', userId: null }, { id: 8, name: 'Alice Chen', userId: null }], owner),
+    { action: 'link', memberId: 8 }
+  );
+  // A first name taken by another account is not the owner.
+  assert.deepEqual(planOwnerMember([{ id: 6, name: 'Alice', userId: 3 }], owner), { action: 'add', name: 'Alice Chen' });
+  // Another account already has that name on the trip.
+  assert.deepEqual(planOwnerMember([{ id: 5, name: 'Alice Chen', userId: 9 }], owner), {
+    action: 'add',
+    name: 'Alice Chen (owner)',
+  });
 });

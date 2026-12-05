@@ -9,6 +9,7 @@ const {
 const { fetchFlight } = require('../helpers/flightClient');
 const { withTransaction } = require('../data/db');
 const { readableTrip, ownTrip } = require('../helpers/tripAccess');
+const { ensureOwnerMember } = require('../helpers/ownerMember');
 const trips = require('../data/tripQueries');
 const itineraries = require('../data/itineraryQueries');
 const flights = require('../data/flightQueries');
@@ -32,6 +33,9 @@ const createTrip = async (req, res) => {
     const attached = flight ? [await flights.addFlight(created.id, flight, client)] : [];
     return { ...created, flights: attached };
   });
+
+  // The owner is one of the people sharing the costs from the start (tried again later if this fails).
+  await ensureOwnerMember(trip).catch((err) => console.warn(`Owner not added to trip ${trip.id}: ${err.message}`));
 
   res.status(201).location(`/api/trips/${trip.id}`).json(trip);
 };

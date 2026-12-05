@@ -34,15 +34,24 @@ app.get('/openapi.yaml', (req, res) => res.type('application/yaml').sendFile(spe
 
 app.use('/api', routes);
 
-// Internal, service to service: the trip service asks who uses an email when a trip owner shares a trip.
+// Internal, service to service: the trip service asks who uses an email (?email=) when a trip owner shares a
+// trip, and the name of a trip's owner (?id=), who is always one of the people on the trip.
 // The gateway only forwards /api paths, so this cannot be reached from outside the Docker network.
 app.get('/internal/users/lookup', async (req, res) => {
-  const { email } = req.query;
-  if (typeof email !== 'string' || !email.includes('@') || email.length > 254) {
-    throw new ApiError(400, 'Request validation failed', ['email must be an email address']);
+  const { email, id } = req.query;
+  let account;
+  if (id !== undefined) {
+    if (typeof id !== 'string' || !/^[1-9]d{0,9}$/.test(id) || Number(id) > 2147483647) {
+      throw new ApiError(400, 'Request validation failed', ['id must be a positive integer']);
+    }
+    account = await users.findAccountById(Number(id));
+  } else {
+    if (typeof email !== 'string' || !email.includes('@') || email.length > 254) {
+      throw new ApiError(400, 'Request validation failed', ['email must be an email address']);
+    }
+    account = await users.findAccountByEmail(email.trim());
   }
-  const account = await users.findAccountByEmail(email.trim());
-  if (!account) throw new ApiError(404, 'No account uses this email');
+  if (!account) throw new ApiError(404, 'No such account');
   res.json(account);
 });
 

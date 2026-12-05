@@ -29,7 +29,8 @@ export default function ShareTripDialog({ trip, onClose, onChanged }) {
     load();
   }, [load]);
 
-  const shared = members?.filter((m) => m.userId != null) ?? [];
+  // The owner (you) is listed first on their own; everyone else linked to an account has access.
+  const shared = members?.filter((m) => m.userId != null && String(m.userId) !== String(trip.ownerId)) ?? [];
   const byName = members?.filter((m) => m.userId == null) ?? [];
 
   const share = async (event) => {

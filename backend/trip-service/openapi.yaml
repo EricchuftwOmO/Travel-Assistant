@@ -667,6 +667,9 @@ paths:
       tags:
         - Expenses
       summary: List the people sharing the trip's costs
+      description: |
+        The trip owner is always one of them, linked to their account (added when the trip is created, or
+        on first read for older trips, matching a person with the owner's name if there is one).
       operationId: listTripMembers
       responses:
         "200":
@@ -748,7 +751,8 @@ paths:
         Owner only. { "email": "bob@example.com" } links the member to the account that uses this email: that
         person then sees the trip in their list, can open it and its days, and can add, change and delete
         expenses. Changing the trip, its days, flights or people stays with the owner (403 for members).
-        { "email": null } stops sharing; the person stays on the trip by name.
+        { "email": null } stops sharing; the person stays on the trip by name. The trip owner's own row
+        (linked to their account) cannot be changed (409).
       parameters:
         - name: tripId
           in: path
@@ -797,7 +801,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: That account is already on this trip
+          description: That account is already on this trip, or the member is the trip owner
           content:
             application/json:
               schema:
@@ -840,7 +844,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The member paid for or shares an expense; change or delete those expenses first
+          description: >-
+            The member is the trip owner, who always shares the costs; or the member paid for or shares
+            an expense (change or delete those expenses first)
           content:
             application/json:
               schema:

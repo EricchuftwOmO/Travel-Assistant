@@ -19,12 +19,16 @@ const createUser = async ({ firstName, lastName, email, passwordHash }) => {
   return rows[0];
 };
 
-// Who uses this email, for the trip service when a trip is shared (internal only). Emails are stored lowercase.
+// Who uses this email, or who has this id, for the trip service (internal only). Emails are stored lowercase.
+const ACCOUNT_COLUMNS = `id, btrim(first_name || ' ' || last_name) AS name, first_name AS "firstName", email`;
+
 const findAccountByEmail = async (email) => {
-  const { rows } = await db.query(
-    `SELECT id, btrim(first_name || ' ' || last_name) AS name, email FROM users WHERE email = lower($1)`,
-    [email]
-  );
+  const { rows } = await db.query(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE email = lower($1)`, [email]);
+  return rows[0] || null;
+};
+
+const findAccountById = async (id) => {
+  const { rows } = await db.query(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE id = $1`, [id]);
   return rows[0] || null;
 };
 
@@ -122,6 +126,7 @@ module.exports = {
   createUser,
   findUserById,
   findAccountByEmail,
+  findAccountById,
   findCredentialsByEmail,
   findOrCreateGoogleUser,
   updateUser,

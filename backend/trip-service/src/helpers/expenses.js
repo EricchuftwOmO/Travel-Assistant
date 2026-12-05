@@ -75,4 +75,16 @@ const computeBalances = (members, expenses) => {
     });
 };
 
-module.exports = { toCents, toAmount, splitEvenly, computeBalances };
+// The trip owner is always one of the people on the trip, linked to their account. Given the people and the
+// owner's account ({ id, name, firstName }), says what to do: nothing (already linked); link the person the
+// owner added by hand before, not linked to anyone, with their full name or else their first name; or add
+// the owner (with "(owner)" when another person already uses that name on the trip).
+const planOwnerMember = (members, account) => {
+  if (members.some((m) => m.userId === account.id)) return { action: 'none' };
+  const named = (name) => (name ? members.filter((m) => m.name.toLowerCase() === name.toLowerCase()) : []);
+  const byHand = [...named(account.name), ...named(account.firstName)].find((m) => m.userId == null);
+  if (byHand) return { action: 'link', memberId: byHand.id };
+  return { action: 'add', name: named(account.name).length ? `${account.name} (owner)` : account.name };
+};
+
+module.exports = { toCents, toAmount, splitEvenly, computeBalances, planOwnerMember };

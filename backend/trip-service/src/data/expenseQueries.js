@@ -32,6 +32,14 @@ const linkMember = async (tripId, memberId, account) => {
   return rows[0] || null;
 };
 
+const findMember = async (tripId, memberId) => {
+  const { rows } = await db.query(`SELECT ${MEMBER_COLUMNS} FROM trip_members WHERE trip_id = $1 AND id = $2`, [
+    tripId,
+    memberId,
+  ]);
+  return rows[0] || null;
+};
+
 const deleteMember = async (tripId, memberId) => {
   const { rowCount } = await db.query('DELETE FROM trip_members WHERE trip_id = $1 AND id = $2', [
     tripId,
@@ -121,6 +129,7 @@ module.exports = {
   listMembers,
   addMember,
   linkMember,
+  findMember,
   deleteMember,
   listExpenses,
   findExpense,
