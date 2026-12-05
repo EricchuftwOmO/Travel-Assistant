@@ -207,7 +207,116 @@ const validateLocate = (req) => {
   return { q, language };
 };
 
+// ---- Shared expenses ----
+
+const EXPENSE_CATEGORIES = ['food', 'transport', 'lodging', 'activity', 'shopping', 'other'];
+const CURRENCY = /^[A-Z]{3}$/;
+const MAX_AMOUNT = 1000000;
+const MAX_SHARES = 50;
+
+// A positive amount of money with at most 2 decimals, e.g. 12.5 or 12.50.
+const isMoney = (value, { allowZero = false } = {}) =>
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  (allowZero ? value >= 0 : value > 0) &&
+  value <= MAX_AMOUNT &&
+  Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+
+const validateMember = (req) => {
+  const errors = [];
+  const name = readText(bodyOf(req), 'name', 60, errors);
+  if (errors.length) fail(errors);
+  return { name };
+};
+
+// How the expense is split, in one of three ways:
+//   neither field      -> equally between every member of the trip
+//   splitAmong: [ids]  -> equally between these members
+//   shares: [{ memberId, amount }] -> exact amounts, which must add up to the expense amount
+const readSplit = (body, amount, errors) => {
+  const { splitAmong, shares } = body;
+  if (splitAmong !== undefined && shares !== undefined) {
+    errors.push('send either splitAmong or shares, not both');
+    return undefined;
+  }
+  if (splitAmong !== undefined) {
+    if (!Array.isArray(splitAmong) || !splitAmong.length || splitAmong.length > MAX_SHARES || !splitAmong.every(isId)) {
+      errors.push(`splitAmong must be a list of 1 to ${MAX_SHARES} member IDs`);
+    } else if (new Set(splitAmong).size !== splitAmong.length) {
+      errors.push('splitAmong must not contain duplicates');
+    } else {
+      return { kind: 'even', memberIds: splitAmong };
+    }
+    return undefined;
+  }
+  if (shares !== undefined) {
+    const valid =
+      Array.isArray(shares) &&
+      shares.length >= 1 &&
+      shares.length <= MAX_SHARES &&
+      shares.every((s) => s && typeof s === 'object' && isId(s.memberId) && isMoney(s.amount, { allowZero: true }));
+    if (!valid) {
+      errors.push(`shares must be a list of 1 to ${MAX_SHARES} { memberId, amount } with amounts of at most 2 decimals`);
+    } else if (new Set(shares.map((s) => s.memberId)).size !== shares.length) {
+      errors.push('shares must not list a member twice');
+    } else if (amount !== undefined && shares.reduce((sum, s) => sum + Math.round(s.amount * 100), 0) !== Math.round(amount * 100)) {
+      errors.push('shares must add up to amount');
+    } else {
+      return { kind: 'exact', shares: shares.map((s) => ({ memberId: s.memberId, amount: s.amount })) };
+    }
+    return undefined;
+  }
+  return { kind: 'everyone' };
+};
+
+const validateExpense = (req) => {
+  const body = bodyOf(req);
+  const errors = [];
+  const title = readText(body, 'title', 120, errors);
+
+  let { amount } = body;
+  if (!isMoney(amount)) {
+    errors.push(`amount must be a number above 0 and at most ${MAX_AMOUNT}, with at most 2 decimals`);
+    amount = undefined;
+  }
+
+  const currency = body.currency === undefined ? 'USD' : body.currency;
+  if (typeof currency !== 'string' || !CURRENCY.test(currency)) {
+    errors.push('currency must be a 3-letter code such as USD or JPY');
+  }
+
+  const category = body.category === undefined ? 'other' : body.category;
+  if (!EXPENSE_CATEGORIES.includes(category)) {
+    errors.push(`category must be one of: ${EXPENSE_CATEGORIES.join(', ')}`);
+  }
+
+  if (!isRealDate(body.spentOn)) errors.push('spentOn must be a valid date in YYYY-MM-DD format');
+  if (!isId(body.paidBy)) errors.push('paidBy is required and must be a member ID');
+
+  const split = readSplit(body, amount, errors);
+  if (errors.length) fail(errors);
+  return { title, amount, currency, category, spentOn: body.spentOn, paidBy: body.paidBy, split };
+};
+
+const validateExpenseFilters = (req) => {
+  const errors = [];
+  const category = readQueryText(req.query, 'category', errors);
+  if (category && !EXPENSE_CATEGORIES.includes(category)) {
+    errors.push(`category must be one of: ${EXPENSE_CATEGORIES.join(', ')}`);
+  }
+  if (errors.length) fail(errors);
+  return { category };
+};
+
+const validateMemberId = (req) => readIdParam(req, 'memberId');
+const validateExpenseId = (req) => readIdParam(req, 'expenseId');
+
 module.exports = {
+  validateMember,
+  validateExpense,
+  validateExpenseFilters,
+  validateMemberId,
+  validateExpenseId,
   validateNearby,
   validateLocate,
   validateTrip,

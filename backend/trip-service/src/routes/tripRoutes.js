@@ -3,6 +3,7 @@ const trips = require('../controllers/tripController');
 const tripFlights = require('../controllers/tripFlightController');
 const requireAuth = require('../middleware/requireAuth');
 const itineraryRoutes = require('./itineraryRoutes');
+const expenseRoutes = require('./expenseRoutes');
 
 const router = express.Router();
 
@@ -19,5 +20,6 @@ router.post('/:tripId/flights', tripFlights.addFlight);
 router.delete('/:tripId/flights/:tripFlightId', tripFlights.removeFlight);
 
 router.use('/:tripId/itineraries', itineraryRoutes);
+router.use('/:tripId', expenseRoutes);
 
 module.exports = router;

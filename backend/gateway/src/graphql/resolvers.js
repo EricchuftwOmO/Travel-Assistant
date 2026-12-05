@@ -53,6 +53,16 @@ const dayPath = (tripId, dayNumber) => `${tripPath(tripId)}/itineraries/${encode
 
 const item = (ctx, service, path, id) => upstreamGet(ctx, service, `${path}/${encodeURIComponent(id)}`);
 
+const expensePath = (tripId, expenseId) => `${tripPath(tripId)}/expenses${expenseId ? `/${encodeURIComponent(expenseId)}` : ''}`;
+
+// ExpenseInput -> the Trip Service's body: member ids as numbers, and no explicit nulls.
+const expenseBody = (input) => compact({
+    ...input,
+    paidBy: num(input.paidBy),
+    splitAmong: input.splitAmong?.map(num),
+    shares: input.shares?.map((s) => ({ memberId: num(s.memberId), amount: s.amount })),
+});
+
 const resolvers = {
     Query: {
         flights: (_p, args, ctx) => list(ctx, 'flight', '/api/flights', args),
@@ -145,6 +155,21 @@ const resolvers = {
                 method: 'PUT', path: `${dayPath(tripId, dayNumber)}/items/order`, body: { itemIds: itemIds.map(num) },
             }),
 
+        addTripMember: (_p, { tripId, name }, ctx) =>
+            asUserMutation(ctx, 'trip', { method: 'POST', path: `${tripPath(tripId)}/members`, body: { name } }),
+        removeTripMember: async (_p, { tripId, memberId }, ctx) => {
+            await asUserMutation(ctx, 'trip', { method: 'DELETE', path: `${tripPath(tripId)}/members/${encodeURIComponent(memberId)}` });
+            return true;
+        },
+        addExpense: (_p, { tripId, input }, ctx) =>
+            asUserMutation(ctx, 'trip', { method: 'POST', path: expensePath(tripId), body: expenseBody(input) }),
+        updateExpense: (_p, { tripId, expenseId, input }, ctx) =>
+            asUserMutation(ctx, 'trip', { method: 'PUT', path: expensePath(tripId, expenseId), body: expenseBody(input) }),
+        deleteExpense: async (_p, { tripId, expenseId }, ctx) => {
+            await asUserMutation(ctx, 'trip', { method: 'DELETE', path: expensePath(tripId, expenseId) });
+            return true;
+        },
+
         askAdvice: async (_p, { tripId, topic, prompt }, ctx) => {
             const userId = await requireUserId(ctx);
             return upstream(ctx, 'llm', {
@@ -182,6 +207,13 @@ const resolvers = {
         hotels: (trip, args, ctx) => list(ctx, 'hotel', '/api/hotels', { city: trip.destination, ...args }),
         activities: (trip, args, ctx) => list(ctx, 'search', '/api/activities', { city: trip.destination, ...args }),
         carRentals: (trip, args, ctx) => list(ctx, 'carRental', '/api/car-rentals', { city: trip.destination, ...args }),
+
+        // Shared expenses live in the Trip Service too (same database as the trip).
+        members: async (trip, _a, ctx) => (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/members` })) ?? [],
+        expenses: async (trip, args, ctx) =>
+            (await asUser(ctx, 'trip', { path: expensePath(trip.id), query: args })) ?? [],
+        balances: async (trip, _a, ctx) =>
+            (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/balances` }))?.currencies ?? [],
     },
 
     // A day from the list has placeCount only; its places are read on demand.

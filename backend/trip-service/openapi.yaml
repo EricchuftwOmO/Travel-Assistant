@@ -32,6 +32,8 @@ tags:
     description: Plan the places of each day of a trip
   - name: Places
     description: Browse the places that can be added to an itinerary
+  - name: Expenses
+    description: Shared expenses of a trip, who owes whom, and how to settle up
 paths:
   /trips:
     post:
@@ -636,6 +638,361 @@ paths:
           $ref: '#/components/responses/ItemNotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+  /trips/{tripId}/members:
+    parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags:
+        - Expenses
+      summary: List the people sharing the trip's costs
+      operationId: listTripMembers
+      responses:
+        "200":
+          description: The members, in the order they were added
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TripMember"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+    post:
+      tags:
+        - Expenses
+      summary: Add a person to the trip
+      operationId: addTripMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberRequest"
+            example: { "name": "Bob" }
+      responses:
+        "201":
+          description: Member added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMember"
+        "400":
+          description: name is missing or too long
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The name is already on this trip (names are compared without case)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+  /trips/{tripId}/members/{memberId}:
+    delete:
+      tags:
+        - Expenses
+      summary: Remove a person from the trip
+      operationId: removeTripMember
+      parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: memberId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        "204":
+          description: Removed
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The member paid for or shares an expense; change or delete those expenses first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+  /trips/{tripId}/expenses:
+    parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags:
+        - Expenses
+      summary: List the trip's expenses, by date
+      operationId: listExpenses
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/ExpenseCategory"
+      responses:
+        "200":
+          description: The expenses with payer and shares
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Expense"
+        "400":
+          description: Unknown category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+    post:
+      tags:
+        - Expenses
+      summary: Record an expense
+      operationId: createExpense
+      description: |
+        The expense and its shares are saved in one transaction. How it is split:
+        leave out splitAmong and shares to split equally between every member; give splitAmong to split
+        equally between those members (leftover cents go to the first ones); or give shares with exact amounts
+        that add up to amount. paidBy and every member named must be on this trip.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpenseRequest"
+            example: { "title": "Dinner in Shinjuku", "amount": 90, "currency": "USD", "category": "food", "spentOn": "2027-01-29", "paidBy": 1, "splitAmong": [1, 2, 3] }
+      responses:
+        "201":
+          description: Expense recorded
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+        "400":
+          description: Invalid fields, shares that do not add up, or a member who is not on this trip
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+  /trips/{tripId}/expenses/{expenseId}:
+    parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: expenseId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags:
+        - Expenses
+      summary: Get one expense
+      operationId: getExpense
+      responses:
+        "200":
+          description: The expense
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+    put:
+      tags:
+        - Expenses
+      summary: Replace an expense, shares included
+      operationId: updateExpense
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpenseRequest"
+            example: { "title": "Dinner in Shinjuku", "amount": 96.5, "category": "food", "spentOn": "2027-01-29", "paidBy": 2, "shares": [{ "memberId": 1, "amount": 50 }, { "memberId": 2, "amount": 46.5 }] }
+      responses:
+        "200":
+          description: The updated expense
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+        "400":
+          description: Invalid fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+    delete:
+      tags:
+        - Expenses
+      summary: Delete an expense and its shares
+      operationId: deleteExpense
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
+  /trips/{tripId}/balances:
+    parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags:
+        - Expenses
+      summary: Who paid what and who owes whom
+      operationId: getBalances
+      description: For each currency (amounts are not converted), every member's paid, owed and net (paid - owed), and
+        the fewest transfers that bring everyone to zero (largest debt pays largest credit first).
+      responses:
+        "200":
+          description: Balances per currency
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Balances"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The trip does not exist or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
   /places:
     get:
       tags: [Places]
@@ -798,6 +1155,100 @@ components:
         maximum: 2147483647
       example: 1
   schemas:
+    ExpenseCategory:
+      type: string
+      enum: [food, transport, lodging, activity, shopping, other]
+    MemberRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 60, example: Bob }
+    TripMember:
+      type: object
+      properties:
+        id: { type: integer, example: 2 }
+        tripId: { type: integer, example: 1 }
+        name: { type: string, example: Bob }
+        createdAt: { type: string, format: date-time }
+    ExpenseShare:
+      type: object
+      properties:
+        memberId: { type: integer, example: 2 }
+        name: { type: string, example: Bob }
+        amount: { type: number, example: 30 }
+    ExpenseRequest:
+      type: object
+      required: [title, amount, spentOn, paidBy]
+      properties:
+        title: { type: string, maxLength: 120, example: Dinner in Shinjuku }
+        amount: { type: number, minimum: 0.01, maximum: 1000000, description: At most 2 decimals, example: 90 }
+        currency: { type: string, pattern: "^[A-Z]{3}$", default: USD }
+        category:
+          $ref: "#/components/schemas/ExpenseCategory"
+        spentOn: { type: string, format: date, example: "2027-01-29" }
+        paidBy: { type: integer, description: The member who paid, example: 1 }
+        splitAmong:
+          type: array
+          description: Split equally between these members (not with shares)
+          items: { type: integer }
+        shares:
+          type: array
+          description: Exact shares that add up to amount (not with splitAmong)
+          items:
+            type: object
+            required: [memberId, amount]
+            properties:
+              memberId: { type: integer }
+              amount: { type: number, minimum: 0 }
+    Expense:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        tripId: { type: integer, example: 1 }
+        title: { type: string, example: Dinner in Shinjuku }
+        amount: { type: number, example: 90 }
+        currency: { type: string, example: USD }
+        category:
+          $ref: "#/components/schemas/ExpenseCategory"
+        spentOn: { type: string, format: date, example: "2027-01-29" }
+        paidBy:
+          $ref: "#/components/schemas/ExpenseShare"
+        shares:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpenseShare"
+        createdAt: { type: string, format: date-time }
+    Balances:
+      type: object
+      properties:
+        tripId: { type: integer, example: 1 }
+        currencies:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string, example: USD }
+              total: { type: number, example: 150 }
+              members:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    memberId: { type: integer, example: 1 }
+                    name: { type: string, example: Alice }
+                    paid: { type: number, example: 120 }
+                    owed: { type: number, example: 50 }
+                    net: { type: number, description: "paid - owed", example: 70 }
+              settlements:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    fromMemberId: { type: integer, example: 2 }
+                    fromName: { type: string, example: Bob }
+                    toMemberId: { type: integer, example: 1 }
+                    toName: { type: string, example: Alice }
+                    amount: { type: number, example: 50 }
     GooglePlace:
       type: object
       description: A place from Google Places, as returned by /places/nearby.
