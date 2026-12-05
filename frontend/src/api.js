@@ -181,6 +181,13 @@ export const tripsApi = {
 
   remove: (id) => gql('mutation DeleteTrip($id: ID!) { deleteTrip(id: $id) }', { id }),
 
+  // The people on the trip; those with a userId are the accounts it is shared with
+  members: (id) =>
+    gql(`query TripMembers($id: ID!) { trip(id: $id) { id members { ${MEMBER_FIELDS} } } }`, { id }).then((d) => {
+      if (!d.trip) throw new ApiError(404, 'Trip not found');
+      return d.trip.members;
+    }),
+
   attachFlight: (tripId, flightId) =>
     gql(
       `mutation AttachFlight($tripId: ID!, $flightId: ID!) {

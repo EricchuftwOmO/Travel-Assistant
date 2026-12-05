@@ -194,53 +194,40 @@ function BalancesCard({ balances }) {
   );
 }
 
-// The people who share the costs. The owner adds them, by name or by the email of their account; an
-// account sees the trip in its own list and can record expenses too. Others see the list only.
+// The people who share the costs. The owner adds and removes them by name; sharing the trip with an
+// account (Share, at the top of the trip) adds that person here too. Others see the list only.
 function MembersCard({ trip, members, onChanged }) {
   const { user } = useAuth();
   const isOwner = trip.role === 'owner';
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [sharing, setSharing] = useState(null); // the member whose account is being entered
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const add = async (event) => {
     event.preventDefault();
-    if (!name.trim() && !email.trim()) return;
+    if (!name.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      await expensesApi.addMember(trip.id, { name: name.trim(), email: email.trim() });
+      await expensesApi.addMember(trip.id, { name: name.trim() });
       setName('');
-      setEmail('');
       onChanged();
     } catch (err) {
-      setError(err); // e.g. no account uses that email, or the name is taken
+      setError(err);
     } finally {
       setBusy(false);
     }
   };
 
   const remove = async (member) => {
-    if (!window.confirm(`Remove ${member.name} from this trip?`)) return;
+    const access = member.email ? ' The trip will no longer be shared with them.' : '';
+    if (!window.confirm(`Remove ${member.name} from this trip?${access}`)) return;
     setError(null);
     try {
       await expensesApi.removeMember(trip.id, member.id);
       onChanged();
     } catch (err) {
       setError(err); // e.g. they paid for or share an expense
-    }
-  };
-
-  const stopSharing = async (member) => {
-    if (!window.confirm(`Stop sharing this trip with ${member.name}? They stay on the trip by name.`)) return;
-    setError(null);
-    try {
-      await expensesApi.linkMember(trip.id, member.id, null);
-      onChanged();
-    } catch (err) {
-      setError(err);
     }
   };
 
@@ -251,8 +238,8 @@ function MembersCard({ trip, members, onChanged }) {
       </h2>
       <p className="muted small">
         {isOwner
-          ? 'Everyone who shares the costs, you included. Add the email of their account to share the trip, so they can add expenses too.'
-          : "Shared with you by the trip's owner. Only they can add or remove people."}
+          ? "Everyone who shares the costs, you included. They don't need an account; to let someone add expenses themselves, share the trip with them (Share, at the top)."
+          : "Everyone who shares the costs. Only the trip's owner can add or remove people."}
       </p>
       <ErrorMessage error={error} />
       {members.length > 0 && (
@@ -263,29 +250,20 @@ function MembersCard({ trip, members, onChanged }) {
               <li key={member.id} className="row-item">
                 <span className="member-name">
                   <span className="avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
-                  <span className="member-info">
-                    <span>
-                      {member.name}
-                      {isYou && <span className="muted"> (you)</span>}
-                    </span>
-                    {member.email && <span className="muted small">Shared · {member.email}</span>}
+                  <span>
+                    {member.name}
+                    {isYou && <span className="muted"> (you)</span>}
                   </span>
+                  {member.userId != null && (
+                    <span className="badge badge-shared" title={`The trip is shared with ${member.email}`}>
+                      Shared
+                    </span>
+                  )}
                 </span>
                 {isOwner && (
-                  <span className="member-actions">
-                    {member.email ? (
-                      <button type="button" className="link-btn small" onClick={() => stopSharing(member)}>
-                        Stop sharing
-                      </button>
-                    ) : (
-                      <button type="button" className="link-btn small" onClick={() => setSharing(member)}>
-                        Share
-                      </button>
-                    )}
-                    <button type="button" className="icon-btn danger" aria-label={`Remove ${member.name}`} onClick={() => remove(member)}>
-                      ✕
-                    </button>
-                  </span>
+                  <button type="button" className="icon-btn danger" aria-label={`Remove ${member.name}`} onClick={() => remove(member)}>
+                    ✕
+                  </button>
                 )}
               </li>
             );
@@ -304,90 +282,12 @@ function MembersCard({ trip, members, onChanged }) {
             maxLength={60}
             aria-label="Name"
           />
-          <input
-            type="email"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setError(null);
-            }}
-            placeholder="Email (optional)"
-            maxLength={254}
-            aria-label="Email of their account (optional, shares the trip)"
-          />
-          <button type="submit" className="btn btn-ghost" disabled={busy || (!name.trim() && !email.trim())}>
+          <button type="submit" className="btn btn-ghost" disabled={busy || !name.trim()}>
             Add
           </button>
         </form>
       )}
-
-      {sharing && (
-        <ShareDialog
-          trip={trip}
-          member={sharing}
-          onClose={() => setSharing(null)}
-          onShared={() => {
-            setSharing(null);
-            onChanged();
-          }}
-        />
-      )}
     </section>
-  );
-}
-
-// Links a person on the trip to the account that uses an email: the trip then shows up in their list.
-function ShareDialog({ trip, member, onClose, onShared }) {
-  const [email, setEmail] = useState('');
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  const share = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await expensesApi.linkMember(trip.id, member.id, email.trim());
-      onShared();
-    } catch (err) {
-      setError(err);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title={`Share with ${member.name}`} onClose={onClose}>
-      <form className="form" onSubmit={share}>
-        <p className="muted small">
-          {member.name} will see <strong>{trip.title}</strong> in their trips and can add and edit its expenses. Only you can
-          change the plan, the flights and the people.
-        </p>
-        <label className="field">
-          <span>Email of their account</span>
-          <input
-            type="email"
-            required
-            data-autofocus
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setError(null);
-            }}
-            maxLength={254}
-            placeholder="name@example.com"
-          />
-        </label>
-        <ErrorMessage error={error} />
-        <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>
-            {busy ? 'Sharing…' : 'Share trip'}
-          </button>
-        </div>
-      </form>
-    </Modal>
   );
 }
 

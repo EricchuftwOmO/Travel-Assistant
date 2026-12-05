@@ -8,6 +8,7 @@ import TripForm from '../components/TripForm';
 import PlaceMapPicker, { MAPS_API_KEY } from '../components/PlaceMapPicker';
 import TripNotesCard from '../components/TripNotesCard';
 import ExpensesTab, { ExpensesSummaryCard } from '../components/ExpensesTab';
+import ShareTripDialog from '../components/ShareTripDialog';
 
 // Screen 03: an Overview tab, one tab per travel day and an Expenses tab. The tab is kept in the URL
 // (?day=2 or ?tab=expenses).
@@ -18,6 +19,8 @@ export default function TripDetailsPage() {
   const [days, setDays] = useState([]);
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [version, setVersion] = useState(0); // bumped when sharing changes the people, to reload the tabs
 
   const load = useCallback(async () => {
     try {
@@ -74,9 +77,14 @@ export default function TripDetailsPage() {
           </p>
         </div>
         {trip.role === 'owner' ? (
-          <button type="button" className="btn btn-ghost" onClick={() => setEditing(true)}>
-            Edit trip
-          </button>
+          <div className="header-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setSharing(true)}>
+              Share
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setEditing(true)}>
+              Edit trip
+            </button>
+          </div>
         ) : (
           <span className="badge badge-shared" title="You can add and edit expenses. Only the owner can change the plan.">
             Shared with you
@@ -105,13 +113,16 @@ export default function TripDetailsPage() {
       </div>
 
       {showExpenses ? (
-        <ExpensesTab trip={trip} />
+        <ExpensesTab key={version} trip={trip} />
       ) : activeDay === 0 ? (
-        <OverviewTab trip={trip} onChanged={load} onOpenDay={selectTab} />
+        <OverviewTab key={version} trip={trip} onChanged={load} onOpenDay={selectTab} />
       ) : (
         <DayTab key={activeDay} trip={trip} dayNumber={activeDay} />
       )}
 
+      {sharing && (
+        <ShareTripDialog trip={trip} onClose={() => setSharing(false)} onChanged={() => setVersion((v) => v + 1)} />
+      )}
       {editing && (
         <EditTripDialog
           trip={trip}
