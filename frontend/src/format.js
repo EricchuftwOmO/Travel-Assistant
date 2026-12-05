@@ -42,3 +42,12 @@ export const duration = (from, to) => {
   const minutes = Math.round((Date.parse(to) - Date.parse(from)) / 60000);
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
+
+// Money with the currency's usual decimals (USD 12.50, JPY 4,500), for expenses.
+export const formatAmount = (amount, currency = 'USD') => {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
+  } catch {
+    return `${currency} ${Number(amount).toFixed(2)}`;
+  }
+};

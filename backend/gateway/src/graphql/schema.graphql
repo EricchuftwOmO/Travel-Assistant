@@ -184,6 +184,13 @@ type Trip {
   activities(category: ActivityCategory, maxPrice: Float, limit: Int): [Activity!]
   "Rental cars picked up in the trip's destination city (Car Rental Service)"
   carRentals(carType: CarType, maxPrice: Float, available: Boolean, limit: Int): [CarRental!]
+
+  "The people sharing the trip's costs"
+  members: [TripMember!]!
+  "Shared expenses, by date"
+  expenses(category: ExpenseCategory): [Expense!]!
+  "Who paid what and who owes whom, one entry per currency used"
+  balances: [CurrencyBalance!]!
 }
 
 # ---------- Accounts (User Service) ----------
@@ -395,6 +402,94 @@ input NewItineraryItemInput {
   language: String
 }
 
+# ---------- Shared expenses (Trip Service) ----------
+
+enum ExpenseCategory { food transport lodging activity shopping other }
+
+"A person on the trip, by name (they do not need an account)."
+type TripMember {
+  id: ID!
+  tripId: ID!
+  name: String!
+  createdAt: String!
+}
+
+"A member named on an expense, with their share of it when it is a share."
+type ExpenseShare {
+  memberId: ID!
+  name: String!
+  amount: Float
+}
+
+"Something one member paid for, split into shares that add up to the amount."
+type Expense {
+  id: ID!
+  tripId: ID!
+  title: String!
+  amount: Float!
+  "3-letter code, e.g. USD"
+  currency: String!
+  category: ExpenseCategory!
+  "YYYY-MM-DD"
+  spentOn: String!
+  paidBy: ExpenseShare!
+  shares: [ExpenseShare!]!
+  createdAt: String!
+}
+
+type MemberBalance {
+  memberId: ID!
+  name: String!
+  "What this member paid for"
+  paid: Float!
+  "This member's shares"
+  owed: Float!
+  "paid - owed: above 0 they get money back, below 0 they owe"
+  net: Float!
+}
+
+"One transfer that settles the trip."
+type Settlement {
+  fromMemberId: ID!
+  fromName: String!
+  toMemberId: ID!
+  toName: String!
+  amount: Float!
+}
+
+"Balances in one currency (expenses in different currencies are not converted)."
+type CurrencyBalance {
+  currency: String!
+  total: Float!
+  members: [MemberBalance!]!
+  "The fewest transfers that bring everyone to zero"
+  settlements: [Settlement!]!
+}
+
+input ExpenseShareInput {
+  memberId: ID!
+  amount: Float!
+}
+
+"""
+An expense. How it is split: leave out splitAmong and shares to split equally between every member,
+give splitAmong to split equally between those members, or give shares with exact amounts that add up to amount.
+"""
+input ExpenseInput {
+  title: String!
+  amount: Float!
+  "Default USD"
+  currency: String
+  "Default other"
+  category: ExpenseCategory
+  "YYYY-MM-DD"
+  spentOn: String!
+  "The member who paid"
+  paidBy: ID!
+  splitAmong: [ID!]
+  shares: [ExpenseShareInput!]
+}
+
 # ---------- AI advice (LLM Service) ----------
 
 enum AdviceTopic { general packing food safety budget itinerary }
@@ -466,6 +561,16 @@ extend type Mutation {
   removeItineraryItem(tripId: ID!, dayNumber: Int!, itemId: ID!): Boolean!
   "itemIds must list every item of the day exactly once, in the new order. Returns the day."
   reorderItineraryItems(tripId: ID!, dayNumber: Int!, itemIds: [ID!]!): ItineraryDay!
+
+  "Add a person to the trip's shared expenses (CONFLICT if the name is already used)"
+  addTripMember(tripId: ID!, name: String!): TripMember!
+  "Remove a person (CONFLICT while they paid for or share an expense)"
+  removeTripMember(tripId: ID!, memberId: ID!): Boolean!
+  "Record an expense; every member named must be on the trip"
+  addExpense(tripId: ID!, input: ExpenseInput!): Expense!
+  "Replace an expense, shares included"
+  updateExpense(tripId: ID!, expenseId: ID!, input: ExpenseInput!): Expense!
+  deleteExpense(tripId: ID!, expenseId: ID!): Boolean!
 
   "Ask the AI assistant; the answer is saved and returned. The advice belongs to the signed-in user."
   askAdvice(tripId: ID, topic: AdviceTopic, prompt: String!): Advice!

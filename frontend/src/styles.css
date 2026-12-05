@@ -300,6 +300,43 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .chip { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 7px 14px; font: inherit; cursor: pointer; }
 .chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
 
+/* Shared expenses */
+.expenses-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.expenses-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.expense-filter { margin-bottom: 12px; }
+.expense-list { list-style: none; margin: 0; padding: 0; }
+.expense-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 8px; border: 0; border-top: 1px solid var(--border); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.expense-list li:first-child .expense-row { border-top: 0; }
+.expense-row:hover { background: var(--surface-muted); }
+.expense-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-muted); display: grid; place-items: center; flex-shrink: 0; font-size: 1.1rem; }
+.expense-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.expense-info .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.expense-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.currency-block + .currency-block { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+.currency-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.settlement-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.settlement { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); }
+.settlement-amount { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.settled { color: var(--accent-strong); font-weight: 600; margin: 0 0 12px; }
+.balance-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.balance-table th { text-align: right; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; padding: 4px 6px; }
+.balance-table td { text-align: right; padding: 6px; border-top: 1px solid var(--border); }
+.balance-table th:first-child, .balance-table td:first-child { text-align: left; }
+.positive { color: var(--accent-strong); font-weight: 600; }
+.negative { color: var(--danger); font-weight: 600; }
+.member-list { margin-top: 8px; }
+.member-name { display: flex; align-items: center; gap: 10px; }
+.member-add { display: flex; gap: 8px; margin-top: 12px; }
+.field-narrow { flex: 0 0 110px; }
+.split-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+.split-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }
+.split-name { display: flex; align-items: center; gap: 8px; flex: 1; }
+label.split-name { cursor: pointer; }
+.split-row input[type="checkbox"] { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
+.split-share { font-variant-numeric: tabular-nums; }
+.share-input { width: 130px; }
+.push-left { margin-right: auto; }
+
 @media (max-width: 760px) {
   .chat-panel { right: 0; bottom: 0; width: 100%; height: 100%; border-radius: 0; border: 0; }
   .chat-launcher { right: 16px; bottom: 16px; }
@@ -318,6 +355,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .flight-card { grid-template-columns: 1fr; gap: 10px; }
   .flight-price { align-items: flex-start; }
   .overview-grid { grid-template-columns: 1fr; }
+  .expenses-layout { grid-template-columns: 1fr; }
   .user-name { display: none; }
   .item-actions .icon-btn { width: 26px; }
 }

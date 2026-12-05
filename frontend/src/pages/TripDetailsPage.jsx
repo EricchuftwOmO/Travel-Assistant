@@ -7,8 +7,10 @@ import Modal from '../components/Modal';
 import TripForm from '../components/TripForm';
 import PlaceMapPicker, { MAPS_API_KEY } from '../components/PlaceMapPicker';
 import TripNotesCard from '../components/TripNotesCard';
+import ExpensesTab, { ExpensesSummaryCard } from '../components/ExpensesTab';
 
-// Screen 03: an Overview tab plus one tab per travel day. The tab is kept in the URL (?day=2).
+// Screen 03: an Overview tab, one tab per travel day and an Expenses tab. The tab is kept in the URL
+// (?day=2 or ?tab=expenses).
 export default function TripDetailsPage() {
   const { tripId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -32,8 +34,11 @@ export default function TripDetailsPage() {
     load();
   }, [load]);
 
-  const activeDay = Number(searchParams.get('day')) || 0;
-  const selectTab = (day) => setSearchParams(day ? { day: String(day) } : {}, { replace: true });
+  const showExpenses = searchParams.get('tab') === 'expenses';
+  const activeDay = showExpenses ? -1 : Number(searchParams.get('day')) || 0;
+  // day: 0 for the Overview, a day number, or 'expenses'
+  const selectTab = (day) =>
+    setSearchParams(day === 'expenses' ? { tab: day } : day ? { day: String(day) } : {}, { replace: true });
 
   if (error && !trip) {
     // 404 also covers another user's trip: the service does not say which, to keep trips private.
@@ -88,9 +93,14 @@ export default function TripDetailsPage() {
             Day {day.dayNumber}
           </button>
         ))}
+        <button type="button" role="tab" aria-selected={showExpenses} onClick={() => selectTab('expenses')}>
+          Expenses
+        </button>
       </div>
 
-      {activeDay === 0 ? (
+      {showExpenses ? (
+        <ExpensesTab trip={trip} />
+      ) : activeDay === 0 ? (
         <OverviewTab trip={trip} onChanged={load} onOpenDay={selectTab} />
       ) : (
         <DayTab key={activeDay} trip={trip} dayNumber={activeDay} />
@@ -159,10 +169,7 @@ function OverviewTab({ trip, onChanged, onOpenDay }) {
 
       <TripNotesCard trip={trip} onOpenDay={onOpenDay} />
 
-      <section className="card card-muted">
-        <h2>Trip members &amp; shared expenses</h2>
-        <p className="muted">Inviting members and splitting costs is planned for a later version.</p>
-      </section>
+      <ExpensesSummaryCard trip={trip} onOpen={() => onOpenDay('expenses')} />
     </div>
   );
 }
@@ -470,7 +477,7 @@ function EditTripDialog({ trip, onClose, onSaved }) {
   };
 
   const remove = async () => {
-    if (!window.confirm(`Delete "${trip.title}" with all its days and flights? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete "${trip.title}" with all its days, flights and expenses? This cannot be undone.`)) return;
     try {
       await tripsApi.remove(trip.id);
       navigate('/trips');
