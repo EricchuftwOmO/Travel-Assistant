@@ -92,6 +92,8 @@ services:
       DATABASE_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@postgres:5432/trip_db
       # Attaching a flight to a trip copies its details from the flight service
       FLIGHT_SERVICE_URL: http://flight-service:3004
+      # Sharing a trip looks up the account behind an email in the user service
+      USER_SERVICE_URL: http://user-service:3009
       # Google Places API (New): nearby places for the Add place map. Empty = sample places only.
       GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
     depends_on:

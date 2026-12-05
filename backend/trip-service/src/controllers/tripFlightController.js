@@ -1,16 +1,14 @@
 const ApiError = require('../helpers/ApiError');
 const { validateTripId, validateTripFlightId, validateFlightId } = require('../helpers/validators');
 const { fetchFlight } = require('../helpers/flightClient');
-const trips = require('../data/tripQueries');
+const { readableTrip, ownTrip } = require('../helpers/tripAccess');
 const flights = require('../data/flightQueries');
 
 const UNIQUE_VIOLATION = '23505';
 
-const findTripOrFail = async (req) => {
-  const trip = await trips.findTrip(validateTripId(req), req.user.id);
-  if (!trip) throw new ApiError(404, 'Trip not found');
-  return trip;
-};
+// Members of a shared trip see its flights; only the owner attaches or removes them (403 for members).
+const findTripOrFail = (req) => readableTrip(validateTripId(req), req.user.id);
+const findOwnTripOrFail = (req) => ownTrip(validateTripId(req), req.user.id);
 
 const listFlights = async (req, res) => {
   const trip = await findTripOrFail(req);
@@ -21,7 +19,7 @@ const listFlights = async (req, res) => {
 // Attaches a flight from the flight service; its details are copied onto the trip.
 const addFlight = async (req, res) => {
   const flightId = validateFlightId(req);
-  const trip = await findTripOrFail(req);
+  const trip = await findOwnTripOrFail(req);
   const flight = await fetchFlight(flightId);
 
   const added = await flights.addFlight(trip.id, flight).catch((err) => {
@@ -34,7 +32,7 @@ const addFlight = async (req, res) => {
 
 const removeFlight = async (req, res) => {
   const tripFlightId = validateTripFlightId(req);
-  const trip = await findTripOrFail(req);
+  const trip = await findOwnTripOrFail(req);
   if (!(await flights.deleteFlight(trip.id, tripFlightId))) {
     throw new ApiError(404, 'Flight not found on this trip');
   }

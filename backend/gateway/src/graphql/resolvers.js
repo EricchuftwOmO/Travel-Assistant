@@ -155,8 +155,14 @@ const resolvers = {
                 method: 'PUT', path: `${dayPath(tripId, dayNumber)}/items/order`, body: { itemIds: itemIds.map(num) },
             }),
 
-        addTripMember: (_p, { tripId, name }, ctx) =>
-            asUserMutation(ctx, 'trip', { method: 'POST', path: `${tripPath(tripId)}/members`, body: { name } }),
+        addTripMember: (_p, { tripId, name, email }, ctx) =>
+            asUserMutation(ctx, 'trip', { method: 'POST', path: `${tripPath(tripId)}/members`, body: compact({ name, email }) }),
+        linkTripMember: (_p, { tripId, memberId, email }, ctx) =>
+            asUserMutation(ctx, 'trip', {
+                method: 'PATCH',
+                path: `${tripPath(tripId)}/members/${encodeURIComponent(memberId)}`,
+                body: { email: email ?? null },
+            }),
         removeTripMember: async (_p, { tripId, memberId }, ctx) => {
             await asUserMutation(ctx, 'trip', { method: 'DELETE', path: `${tripPath(tripId)}/members/${encodeURIComponent(memberId)}` });
             return true;
@@ -200,6 +206,8 @@ const resolvers = {
     // The trip list has no nested data, so flights and days are read when a query asks for them.
     // The trip's destination is a city name, so hotels, activities and rental cars join by city.
     Trip: {
+        // Every trip the Trip Service returns has role; owner is the safe default for older responses.
+        role: (trip) => trip.role ?? 'owner',
         flights: async (trip, _a, ctx) =>
             trip.flights ?? (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/flights` })) ?? [],
         itineraries: async (trip, _a, ctx) =>

@@ -4,7 +4,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { toCents, splitEvenly, computeBalances } = require('../src/helpers/expenses');
-const { validateExpense, validateMember, validateExpenseFilters } = require('../src/helpers/validators');
+const {
+  validateExpense,
+  validateMember,
+  validateMemberLink,
+  validateExpenseFilters,
+} = require('../src/helpers/validators');
 
 const members = [
   { id: 1, name: 'Alice' },
@@ -132,9 +137,27 @@ test('validateExpense rejects bad money, dates, categories and splits', () => {
 });
 
 test('validateMember and validateExpenseFilters', () => {
-  assert.deepEqual(validateMember({ body: { name: '  Bob ' } }), { name: 'Bob' });
+  assert.deepEqual(validateMember({ body: { name: '  Bob ' } }), { name: 'Bob', email: undefined });
   assert.ok(problems(validateMember, { name: 'x'.repeat(61) }));
   assert.ok(problems(validateMember, {}));
   assert.deepEqual(validateExpenseFilters({ query: { category: 'food' } }), { category: 'food' });
   assert.ok(problems(validateExpenseFilters, { category: 'fun' }));
+});
+
+test('validateMember: an email shares the trip, and is enough on its own', () => {
+  assert.deepEqual(validateMember({ body: { email: ' Bob@Example.com ' } }), { name: undefined, email: 'bob@example.com' });
+  assert.deepEqual(validateMember({ body: { name: 'Bobby', email: 'bob@example.com' } }), {
+    name: 'Bobby',
+    email: 'bob@example.com',
+  });
+  assert.ok(problems(validateMember, { email: 'not-an-email' }).some((d) => /email/.test(d)));
+  assert.ok(problems(validateMember, { name: 'Bob', email: 42 }).some((d) => /email/.test(d)));
+  assert.ok(problems(validateMember, { name: '', email: 'bob@example.com' }).some((d) => /name/.test(d)));
+});
+
+test('validateMemberLink: an email links the member, null unlinks, anything else is refused', () => {
+  assert.deepEqual(validateMemberLink({ body: { email: 'CAROL@example.com' } }), { email: 'carol@example.com' });
+  assert.deepEqual(validateMemberLink({ body: { email: null } }), { email: null });
+  assert.ok(problems(validateMemberLink, {}).some((d) => /email is required/.test(d)));
+  assert.ok(problems(validateMemberLink, { email: 'carol' }).some((d) => /valid email/.test(d)));
 });

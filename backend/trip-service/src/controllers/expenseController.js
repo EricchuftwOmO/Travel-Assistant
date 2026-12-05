@@ -1,10 +1,12 @@
 // Shared expenses on a trip: the people on the trip (members), what each of them paid (expenses, split
-// into shares), and who owes whom (balances). Everything is scoped to a trip the signed-in user owns.
+// into shares), and who owes whom (balances). The owner and members linked to an account (a shared trip)
+// can read everything and manage expenses; only the owner adds, removes, links or unlinks people.
 
 const ApiError = require('../helpers/ApiError');
 const {
   validateTripId,
   validateMember,
+  validateMemberLink,
   validateMemberId,
   validateExpense,
   validateExpenseId,
@@ -12,17 +14,34 @@ const {
 } = require('../helpers/validators');
 const { splitEvenly, toCents, toAmount, computeBalances } = require('../helpers/expenses');
 const { withTransaction } = require('../data/db');
-const trips = require('../data/tripQueries');
+const { readableTrip, ownTrip } = require('../helpers/tripAccess');
+const { findAccountByEmail } = require('../helpers/userClient');
 const expenses = require('../data/expenseQueries');
 
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
 
-// Another user's trip gets the same 404 as a missing one.
-const findTripOrFail = async (req) => {
-  const trip = await trips.findTrip(validateTripId(req), req.user.id);
-  if (!trip) throw new ApiError(404, 'Trip not found');
-  return trip;
+// Another user's trip gets the same 404 as a missing one; a member gets 403 for the owner's actions.
+const findTripOrFail = (req) => readableTrip(validateTripId(req), req.user.id);
+const findOwnTripOrFail = (req) => ownTrip(validateTripId(req), req.user.id);
+
+// The account behind an email, or 400 when nobody uses it.
+const findAccountOrFail = async (email) => {
+  const account = await findAccountByEmail(email);
+  if (!account) {
+    throw new ApiError(400, 'Request validation failed', ['email: no Travel Assistant account uses this email']);
+  }
+  return account;
+};
+
+const memberConflict = (name) => (err) => {
+  if (err.code === UNIQUE_VIOLATION) {
+    if (err.constraint === 'trip_members_trip_user_key') {
+      throw new ApiError(409, 'That account is already on this trip');
+    }
+    throw new ApiError(409, `${name} is already on this trip`);
+  }
+  throw err;
 };
 
 // ---- Members ----
@@ -33,19 +52,30 @@ const listMembers = async (req, res) => {
   res.status(200).set('X-Total-Count', String(results.length)).json(results);
 };
 
+// With an email, the member is linked to that account, which shares the trip with them.
 const addMember = async (req, res) => {
-  const { name } = validateMember(req);
-  const trip = await findTripOrFail(req);
-  const member = await expenses.addMember(trip.id, name).catch((err) => {
-    if (err.code === UNIQUE_VIOLATION) throw new ApiError(409, `${name} is already on this trip`);
-    throw err;
-  });
+  const { name, email } = validateMember(req);
+  const trip = await findOwnTripOrFail(req);
+  const account = email ? await findAccountOrFail(email) : null;
+  const memberName = name || account.name;
+  const member = await expenses.addMember(trip.id, memberName, account).catch(memberConflict(memberName));
   res.status(201).location(`/api/trips/${trip.id}/members/${member.id}`).json(member);
+};
+
+// Shares the trip with an account through this member ({ email }), or stops sharing ({ email: null }).
+const linkMember = async (req, res) => {
+  const memberId = validateMemberId(req);
+  const { email } = validateMemberLink(req);
+  const trip = await findOwnTripOrFail(req);
+  const account = email ? await findAccountOrFail(email) : null;
+  const member = await expenses.linkMember(trip.id, memberId, account).catch(memberConflict('This member'));
+  if (!member) throw new ApiError(404, 'Member not found on this trip');
+  res.status(200).json(member);
 };
 
 const removeMember = async (req, res) => {
   const memberId = validateMemberId(req);
-  const trip = await findTripOrFail(req);
+  const trip = await findOwnTripOrFail(req);
   const deleted = await expenses.deleteMember(trip.id, memberId).catch((err) => {
     if (err.code === FOREIGN_KEY_VIOLATION) {
       throw new ApiError(409, 'This member paid for or shares an expense; delete or change those expenses first');
@@ -143,6 +173,7 @@ const getBalances = async (req, res) => {
 module.exports = {
   listMembers,
   addMember,
+  linkMember,
   removeMember,
   listExpenses,
   getExpense,

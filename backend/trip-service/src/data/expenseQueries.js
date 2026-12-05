@@ -1,8 +1,8 @@
 const db = require('./db');
 
-// ---- Members: the people on a trip, by name ----
+// ---- Members: the people on a trip, by name, optionally linked to an account (a shared trip) ----
 
-const MEMBER_COLUMNS = `id, trip_id AS "tripId", name, created_at AS "createdAt"`;
+const MEMBER_COLUMNS = `id, trip_id AS "tripId", name, user_id AS "userId", email, created_at AS "createdAt"`;
 
 const listMembers = async (tripId, client = db) => {
   const { rows } = await client.query(
@@ -12,12 +12,24 @@ const listMembers = async (tripId, client = db) => {
   return rows;
 };
 
-const addMember = async (tripId, name) => {
+// account: { id, email } from the user service, or null for a name only.
+const addMember = async (tripId, name, account = null) => {
   const { rows } = await db.query(
-    `INSERT INTO trip_members (trip_id, name) VALUES ($1, $2) RETURNING ${MEMBER_COLUMNS}`,
-    [tripId, name]
+    `INSERT INTO trip_members (trip_id, name, user_id, email) VALUES ($1, $2, $3, $4)
+     RETURNING ${MEMBER_COLUMNS}`,
+    [tripId, name, account?.id ?? null, account?.email ?? null]
   );
   return rows[0];
+};
+
+// Links a member to an account (shares the trip with them), or unlinks it with account = null.
+const linkMember = async (tripId, memberId, account) => {
+  const { rows } = await db.query(
+    `UPDATE trip_members SET user_id = $3, email = $4 WHERE trip_id = $1 AND id = $2
+     RETURNING ${MEMBER_COLUMNS}`,
+    [tripId, memberId, account?.id ?? null, account?.email ?? null]
+  );
+  return rows[0] || null;
 };
 
 const deleteMember = async (tripId, memberId) => {
@@ -108,6 +120,7 @@ const deleteExpense = async (tripId, expenseId) => {
 module.exports = {
   listMembers,
   addMember,
+  linkMember,
   deleteMember,
   listExpenses,
   findExpense,

@@ -8,6 +8,7 @@ const {
 } = require('../helpers/validators');
 const { fetchFlight } = require('../helpers/flightClient');
 const { withTransaction } = require('../data/db');
+const { readableTrip, ownTrip } = require('../helpers/tripAccess');
 const trips = require('../data/tripQueries');
 const itineraries = require('../data/itineraryQueries');
 const flights = require('../data/flightQueries');
@@ -40,9 +41,9 @@ const listTrips = async (req, res) => {
   res.status(200).set('X-Total-Count', String(results.length)).json(results);
 };
 
+// The owner and members of a shared trip can open it; role says which the user is.
 const getTrip = async (req, res) => {
-  const trip = await trips.findTrip(validateTripId(req), req.user.id);
-  if (!trip) throw tripNotFound();
+  const trip = await readableTrip(validateTripId(req), req.user.id);
   res.status(200).json({ ...trip, flights: await flights.listFlights(trip.id) });
 };
 
@@ -50,6 +51,7 @@ const updateTrip = async (req, res) => {
   const id = validateTripId(req);
   const fields = validateTrip(req);
   const dayCount = countDays(fields.startDate, fields.endDate);
+  await ownTrip(id, req.user.id); // a member of a shared trip gets 403
 
   const trip = await withTransaction(async (client) => {
     const updated = await trips.updateTrip(id, req.user.id, fields, client);
@@ -73,15 +75,21 @@ const updateTrip = async (req, res) => {
 };
 
 const deleteTrip = async (req, res) => {
-  const deleted = await trips.deleteTrip(validateTripId(req), req.user.id);
+  const id = validateTripId(req);
+  await ownTrip(id, req.user.id);
+  const deleted = await trips.deleteTrip(id, req.user.id);
   if (!deleted) throw tripNotFound();
   res.status(204).end();
 };
 
 // Internal: the user service calls this (with the user's token) before deleting the account.
+// Trips shared with the user stay with their owners; only the link to the account goes.
 const deleteMyData = async (req, res) => {
-  const deletedTrips = await trips.deleteTripsByOwner(req.user.id);
-  res.status(200).json({ deletedTrips });
+  const { deletedTrips, unlinkedMembers } = await withTransaction(async (client) => ({
+    unlinkedMembers: await trips.unlinkAccount(req.user.id, client),
+    deletedTrips: await trips.deleteTripsByOwner(req.user.id, client),
+  }));
+  res.status(200).json({ deletedTrips, unlinkedMembers });
 };
 
 module.exports = { createTrip, listTrips, getTrip, updateTrip, deleteTrip, deleteMyData };

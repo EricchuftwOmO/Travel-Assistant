@@ -8,6 +8,7 @@ const {
 } = require('../helpers/validators');
 const { withTransaction } = require('../data/db');
 const trips = require('../data/tripQueries');
+const { readableTrip, ownTrip } = require('../helpers/tripAccess');
 const itineraries = require('../data/itineraryQueries');
 const places = require('../data/placeQueries');
 const google = require('../helpers/googlePlaces');
@@ -19,7 +20,7 @@ const invalidRequest = (detail) => new ApiError(400, 'Request validation failed'
 // A day lookup fails either because the trip is not the user's, or because
 // the trip has no such day. The message says which.
 const missingDay = async (tripId, userId) => {
-  const trip = await trips.findTrip(tripId, userId);
+  const trip = await trips.findAccessibleTrip(tripId, userId);
   return new ApiError(404, trip ? 'Day not found' : 'Trip not found');
 };
 
@@ -31,10 +32,11 @@ const findDayOrFail = async (req) => {
 };
 
 // Runs work(day, client) in a transaction that holds a lock on the day, so
-// changes to the same day's positions never interleave.
-const withLockedDay = (req, work) => {
+// changes to the same day's positions never interleave. Only the owner changes days (403 for members).
+const withLockedDay = async (req, work) => {
   const tripId = validateTripId(req);
   const dayNumber = validateDayNumber(req);
+  await ownTrip(tripId, req.user.id);
   return withTransaction(async (client) => {
     const day = await itineraries.lockDay(tripId, req.user.id, dayNumber, client);
     if (!day) throw await missingDay(tripId, req.user.id);
@@ -44,7 +46,7 @@ const withLockedDay = (req, work) => {
 
 const listDays = async (req, res) => {
   const tripId = validateTripId(req);
-  if (!(await trips.findTrip(tripId, req.user.id))) throw new ApiError(404, 'Trip not found');
+  await readableTrip(tripId, req.user.id);
 
   const days = await itineraries.listDays(tripId);
   res.status(200).set('X-Total-Count', String(days.length)).json(days);

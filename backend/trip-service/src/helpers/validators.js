@@ -222,11 +222,40 @@ const isMoney = (value, { allowZero = false } = {}) =>
   value <= MAX_AMOUNT &&
   Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 
+const MEMBER_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// An optional email address, lowercased (accounts store emails in lowercase).
+const readOptionalEmail = (body, errors) => {
+  const { email } = body;
+  if (email === undefined || email === null) return undefined;
+  if (typeof email !== 'string' || email.length > 254 || !MEMBER_EMAIL.test(email.trim())) {
+    errors.push('email must be a valid email address');
+    return undefined;
+  }
+  return email.trim().toLowerCase();
+};
+
+// A member is a name, an account (by email, which shares the trip with that person), or both.
+// With only an email, the account's name is used.
 const validateMember = (req) => {
+  const body = bodyOf(req);
   const errors = [];
-  const name = readText(bodyOf(req), 'name', 60, errors);
+  const email = readOptionalEmail(body, errors);
+  const nameGiven = body.name !== undefined && body.name !== null;
+  const name = nameGiven || !body.email ? readText(body, 'name', 60, errors) : undefined;
   if (errors.length) fail(errors);
-  return { name };
+  return { name, email };
+};
+
+// { email } shares the trip with that account through this member; { email: null } stops sharing.
+const validateMemberLink = (req) => {
+  const body = bodyOf(req);
+  if (!('email' in body)) fail(['email is required: an email address, or null to stop sharing']);
+  if (body.email === null) return { email: null };
+  const errors = [];
+  const email = readOptionalEmail(body, errors);
+  if (errors.length) fail(errors);
+  return { email };
 };
 
 // How the expense is split, in one of three ways:
@@ -313,6 +342,7 @@ const validateExpenseId = (req) => readIdParam(req, 'expenseId');
 
 module.exports = {
   validateMember,
+  validateMemberLink,
   validateExpense,
   validateExpenseFilters,
   validateMemberId,

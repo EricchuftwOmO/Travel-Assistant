@@ -73,9 +73,15 @@ export default function TripDetailsPage() {
             {formatRange(trip.startDate, trip.endDate)} · {dayCount(trip.startDate, trip.endDate)} days · {trip.destination}
           </p>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={() => setEditing(true)}>
-          Edit trip
-        </button>
+        {trip.role === 'owner' ? (
+          <button type="button" className="btn btn-ghost" onClick={() => setEditing(true)}>
+            Edit trip
+          </button>
+        ) : (
+          <span className="badge badge-shared" title="You can add and edit expenses. Only the owner can change the plan.">
+            Shared with you
+          </span>
+        )}
       </div>
 
       <div className="tabs" role="tablist">
@@ -123,6 +129,7 @@ export default function TripDetailsPage() {
 
 function OverviewTab({ trip, onChanged, onOpenDay }) {
   const [error, setError] = useState(null);
+  const isOwner = trip.role === 'owner';
 
   const removeFlight = async (flight) => {
     if (!window.confirm(`Remove ${flight.airline} ${flight.flightNumber} from this trip?`)) return;
@@ -139,7 +146,7 @@ function OverviewTab({ trip, onChanged, onOpenDay }) {
       <section className="card">
         <div className="card-header">
           <h2>Flights</h2>
-          <Link to="/flights" className="btn btn-ghost btn-sm">+ Find a flight</Link>
+          {isOwner && <Link to="/flights" className="btn btn-ghost btn-sm">+ Find a flight</Link>}
         </div>
         <ErrorMessage error={error} />
         {trip.flights.length === 0 ? (
@@ -158,9 +165,11 @@ function OverviewTab({ trip, onChanged, onOpenDay }) {
                     {formatMoney(flight.price, flight.currency)}
                   </div>
                 </div>
-                <button type="button" className="icon-btn" aria-label="Remove flight" onClick={() => removeFlight(flight)}>
-                  ✕
-                </button>
+                {isOwner && (
+                  <button type="button" className="icon-btn" aria-label="Remove flight" onClick={() => removeFlight(flight)}>
+                    ✕
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -174,7 +183,9 @@ function OverviewTab({ trip, onChanged, onOpenDay }) {
   );
 }
 
+// The owner plans the day; on a trip shared with you the day is read-only.
 function DayTab({ trip, dayNumber }) {
+  const canEdit = trip.role === 'owner';
   const [day, setDay] = useState(null);
   const [error, setError] = useState(null);
   const [adding, setAdding] = useState(null); // null, or the position to insert at
@@ -229,9 +240,11 @@ function DayTab({ trip, dayNumber }) {
           <h2>Day {day.dayNumber}</h2>
           <p className="muted small">{formatDate(day.date)}</p>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(day.items.length + 1)}>
-          + Add place
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(day.items.length + 1)}>
+            + Add place
+          </button>
+        )}
       </div>
 
       <ErrorMessage error={error} />
@@ -244,7 +257,7 @@ function DayTab({ trip, dayNumber }) {
             <li
               key={item.id}
               className={`itinerary-item${dragIndex === index ? ' dragging' : ''}`}
-              draggable
+              draggable={canEdit}
               onDragStart={() => setDragIndex(index)}
               onDragOver={(event) => event.preventDefault()}
               onDrop={() => {
@@ -253,7 +266,7 @@ function DayTab({ trip, dayNumber }) {
               }}
               onDragEnd={() => setDragIndex(null)}
             >
-              <span className="drag-handle" aria-hidden="true">⋮⋮</span>
+              {canEdit && <span className="drag-handle" aria-hidden="true">⋮⋮</span>}
               <span className="position">{String(index + 1).padStart(2, '0')}</span>
               <div className="place-info">
                 <strong>{item.place.name}</strong>
@@ -261,31 +274,33 @@ function DayTab({ trip, dayNumber }) {
                   {item.place.address || `${item.place.city} · ${item.place.category}`}
                 </span>
               </div>
-              <div className="item-actions">
-                <button type="button" className="icon-btn" aria-label="Move up" disabled={index === 0} onClick={() => move(index, index - 1)}>
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Move down"
-                  disabled={index === day.items.length - 1}
-                  onClick={() => move(index, index + 1)}
-                >
-                  ↓
-                </button>
-                <button type="button" className="icon-btn" aria-label="Insert a place here" title="Insert a place here" onClick={() => setAdding(index + 1)}>
-                  +
-                </button>
-                <button type="button" className="icon-btn danger" aria-label="Remove" onClick={() => remove(item)}>
-                  ✕
-                </button>
-              </div>
+              {canEdit && (
+                <div className="item-actions">
+                  <button type="button" className="icon-btn" aria-label="Move up" disabled={index === 0} onClick={() => move(index, index - 1)}>
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Move down"
+                    disabled={index === day.items.length - 1}
+                    onClick={() => move(index, index + 1)}
+                  >
+                    ↓
+                  </button>
+                  <button type="button" className="icon-btn" aria-label="Insert a place here" title="Insert a place here" onClick={() => setAdding(index + 1)}>
+                    +
+                  </button>
+                  <button type="button" className="icon-btn danger" aria-label="Remove" onClick={() => remove(item)}>
+                    ✕
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ol>
       )}
-      <p className="muted small">Drag places, or use the arrows, to change the order.</p>
+      {canEdit && day.items.length > 1 && <p className="muted small">Drag places, or use the arrows, to change the order.</p>}
 
       {adding !== null && (
         <AddPlaceDialog
