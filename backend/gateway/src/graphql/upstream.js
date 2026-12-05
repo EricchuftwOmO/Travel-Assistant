@@ -11,7 +11,7 @@ function fail(message, code, status, details) {
     });
 }
 
-const CODES = { 400: 'BAD_USER_INPUT', 401: 'UNAUTHENTICATED', 404: 'NOT_FOUND', 409: 'CONFLICT' };
+const CODES = { 400: 'BAD_USER_INPUT', 401: 'UNAUTHENTICATED', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT' };
 
 // Returns the parsed JSON body, null for 204, or null for a 404 (so a missing item becomes `null` in GraphQL).
 // With notFound: 'error' a 404 is a NOT_FOUND error instead (for mutations, whose result is not nullable).

@@ -66,21 +66,24 @@ const listDays = async (tripId) => {
   return rows;
 };
 
-// Matches only when the trip belongs to ownerId, like every trip lookup.
-const DAY_QUERY = `
+// $2 is the user. Reading a day is open to the owner and to members of a shared trip; changing it
+// (lockDay) only to the owner.
+const dayQuery = (access) => `
   SELECT ${DAY_COLUMNS} FROM itineraries i
   JOIN trips t ON t.id = i.trip_id
-  WHERE i.trip_id = $1 AND t.owner_id = $2 AND i.day_number = $3`;
+  WHERE i.trip_id = $1 AND ${access} AND i.day_number = $3`;
+const READABLE = `(t.owner_id = $2 OR EXISTS (
+  SELECT 1 FROM trip_members m WHERE m.trip_id = t.id AND m.user_id = $2))`;
 
-const findDay = async (tripId, ownerId, dayNumber) => {
-  const { rows } = await db.query(DAY_QUERY, [tripId, ownerId, dayNumber]);
+const findDay = async (tripId, userId, dayNumber) => {
+  const { rows } = await db.query(dayQuery(READABLE), [tripId, userId, dayNumber]);
   return rows[0] || null;
 };
 
 // Same as findDay, but holds a row lock until the transaction ends, so two
 // requests that change the same day's positions run one after the other.
 const lockDay = async (tripId, ownerId, dayNumber, client) => {
-  const { rows } = await client.query(`${DAY_QUERY} FOR UPDATE OF i`, [
+  const { rows } = await client.query(`${dayQuery('t.owner_id = $2')} FOR UPDATE OF i`, [
     tripId,
     ownerId,
     dayNumber,

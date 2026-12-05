@@ -88,7 +88,8 @@ paths:
       tags: [Trips]
       summary: List my trips
       description: |
-        Returns the signed-in user's trips, ordered by start date. `search` and
+        Returns the signed-in user's trips and the trips shared with them
+        (each with its `role`), ordered by start date. `search` and
         `status` are optional and can be combined.
       operationId: listTrips
       security:
@@ -222,6 +223,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TripNotFound'
         '409':
@@ -241,6 +244,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/TripNotFound'
         '500':
@@ -308,6 +313,8 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/TripNotFound"
         "409":
@@ -340,6 +347,8 @@ paths:
           description: Removed
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/TripNotFound"
       security:
@@ -495,6 +504,8 @@ paths:
                     - position must be between 1 and 3
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/DayNotFound'
         '500':
@@ -513,6 +524,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/DayNotFound'
         '500':
@@ -581,6 +594,8 @@ paths:
                     - itemIds must list every item of this day exactly once
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/DayNotFound'
         '500':
@@ -634,6 +649,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ItemNotFound'
         '500':
@@ -650,6 +667,9 @@ paths:
       tags:
         - Expenses
       summary: List the people sharing the trip's costs
+      description: |
+        The trip owner is always one of them, linked to their account (added when the trip is created, or
+        on first read for older trips, matching a person with the owner's name if there is one).
       operationId: listTripMembers
       responses:
         "200":
@@ -705,6 +725,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: The trip does not exist or belongs to another user
           content:
@@ -720,6 +742,72 @@ paths:
       security:
         - userIdHeader: []
   /trips/{tripId}/members/{memberId}:
+    patch:
+      tags:
+        - Expenses
+      summary: Share the trip with an account through this member, or stop sharing
+      operationId: linkTripMember
+      description: |
+        Owner only. { "email": "bob@example.com" } links the member to the account that uses this email: that
+        person then sees the trip in their list, can open it and its days, and can add, change and delete
+        expenses. Changing the trip, its days, flights or people stays with the owner (403 for members).
+        { "email": null } stops sharing; the person stays on the trip by name. The trip owner's own row
+        (linked to their account) cannot be changed (409).
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberLinkRequest"
+            example: { "email": "bob@example.com" }
+      responses:
+        "200":
+          description: The member, with userId and email (null after unsharing)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMember"
+        "400":
+          description: Invalid email, or no Travel Assistant account uses it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The trip or the member does not exist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: That account is already on this trip, or the member is the trip owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+        - userIdHeader: []
     delete:
       tags:
         - Expenses
@@ -747,6 +835,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: The trip does not exist or belongs to another user
           content:
@@ -754,7 +844,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The member paid for or shares an expense; change or delete those expenses first
+          description: >-
+            The member is the trip owner, who always shares the costs; or the member paid for or shares
+            an expense (change or delete those expenses first)
           content:
             application/json:
               schema:
@@ -1160,15 +1252,23 @@ components:
       enum: [food, transport, lodging, activity, shopping, other]
     MemberRequest:
       type: object
-      required: [name]
+      description: A name, an account (email, which shares the trip with that person), or both. Without a name, the account's name is used.
       properties:
         name: { type: string, maxLength: 60, example: Bob }
+        email: { type: string, format: email, example: bob@example.com }
+    MemberLinkRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, nullable: true, description: null stops sharing, example: bob@example.com }
     TripMember:
       type: object
       properties:
         id: { type: integer, example: 2 }
         tripId: { type: integer, example: 1 }
         name: { type: string, example: Bob }
+        userId: { type: integer, nullable: true, description: The account the trip is shared with through this member, example: 2 }
+        email: { type: string, nullable: true, example: bob@example.com }
         createdAt: { type: string, format: date-time }
     ExpenseShare:
       type: object
@@ -1389,6 +1489,10 @@ components:
           type: integer
         ownerId:
           type: integer
+        role:
+          type: string
+          enum: [owner, member]
+          description: owner can change everything; member means the trip was shared with you (open it and manage its expenses)
         title:
           type: string
         destination:
@@ -1544,6 +1648,16 @@ components:
             error:
               code: UNAUTHORIZED
               message: Token is invalid or expired
+    Forbidden:
+      description: The trip was shared with you; only its owner can do this
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: Only the owner of this trip can do this
     TripNotFound:
       description: The trip does not exist or belongs to another user
       content:

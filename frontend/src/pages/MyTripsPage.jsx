@@ -12,7 +12,7 @@ const FILTERS = [
   { value: '', label: 'All' },
 ];
 
-// Screen 02: every trip of the user, and a "New Trip" dialog (a trip needs no flight).
+// Screen 02: the user's trips and the ones shared with them, and a "New Trip" dialog (a trip needs no flight).
 export default function MyTripsPage() {
   const navigate = useNavigate();
   const [trips, setTrips] = useState(null);
@@ -90,17 +90,20 @@ export default function MyTripsPage() {
                 <span className="muted">
                   {trip.destination} · {dayCount(trip.startDate, trip.endDate)} days
                 </span>
+                {trip.role === 'member' && <span className="badge badge-shared">Shared with you</span>}
               </Link>
-              {/* Outside the link, so clicking it never opens the trip. */}
-              <button
-                type="button"
-                className="icon-btn danger trip-delete"
-                aria-label={`Delete ${trip.title}`}
-                title="Delete trip"
-                onClick={() => setDeleting(trip)}
-              >
-                🗑
-              </button>
+              {/* Outside the link, so clicking it never opens the trip. Only the owner can delete it. */}
+              {trip.role === 'owner' && (
+                <button
+                  type="button"
+                  className="icon-btn danger trip-delete"
+                  aria-label={`Delete ${trip.title}`}
+                  title="Delete trip"
+                  onClick={() => setDeleting(trip)}
+                >
+                  🗑
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -155,7 +158,7 @@ function DeleteTripDialog({ trip, onClose, onDeleted }) {
     >
       <p>
         <strong>{trip.title}</strong> ({formatRange(trip.startDate, trip.endDate)}) will be deleted with all of its days,
-        places and flights.
+        places, flights and expenses, also for the people you shared it with.
       </p>
       <p className="muted small">This cannot be undone.</p>
       <ErrorMessage error={error} />

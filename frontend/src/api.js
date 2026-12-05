@@ -133,7 +133,8 @@ export const profileApi = {
 
 // ---------- Trips, itineraries, flights on trips ----------
 
-const TRIP_FIELDS = 'id ownerId title destination startDate endDate createdAt';
+// role: 'owner' (yours) or 'member' (shared with you: you can open it and manage its expenses)
+const TRIP_FIELDS = 'id ownerId role title destination startDate endDate createdAt';
 const TRIP_FLIGHT_FIELDS =
   'id tripId flightId airline flightNumber origin destination departAt arriveAt price currency createdAt';
 const PLACE_FIELDS = 'id googlePlaceId name city category address lat lng';
@@ -179,6 +180,13 @@ export const tripsApi = {
     ).then((d) => d.updateTrip),
 
   remove: (id) => gql('mutation DeleteTrip($id: ID!) { deleteTrip(id: $id) }', { id }),
+
+  // The people on the trip; those with a userId are the accounts it is shared with
+  members: (id) =>
+    gql(`query TripMembers($id: ID!) { trip(id: $id) { id members { ${MEMBER_FIELDS} } } }`, { id }).then((d) => {
+      if (!d.trip) throw new ApiError(404, 'Trip not found');
+      return d.trip.members;
+    }),
 
   attachFlight: (tripId, flightId) =>
     gql(
@@ -326,6 +334,7 @@ export const adviceApi = {
 
 const EXPENSE_FIELDS =
   'id title amount currency category spentOn createdAt paidBy { memberId name } shares { memberId name amount }';
+const MEMBER_FIELDS = 'id name userId email';
 const BALANCE_FIELDS =
   'currency total members { memberId name paid owed net } settlements { fromMemberId fromName toMemberId toName amount }';
 
@@ -336,7 +345,8 @@ export const expensesApi = {
       `query TripExpenses($id: ID!) {
         trip(id: $id) {
           id
-          members { id name }
+          role
+          members { ${MEMBER_FIELDS} }
           expenses { ${EXPENSE_FIELDS} }
           balances { ${BALANCE_FIELDS} }
         }
@@ -347,11 +357,23 @@ export const expensesApi = {
       return d.trip;
     }),
 
-  addMember: (tripId, name) =>
-    gql('mutation AddMember($tripId: ID!, $name: String!) { addTripMember(tripId: $tripId, name: $name) { id name } }', {
-      tripId,
-      name,
-    }).then((d) => d.addTripMember),
+  // A name, an email (shares the trip with that account), or both. Without a name the account's name is used.
+  addMember: (tripId, { name, email }) =>
+    gql(
+      `mutation AddMember($tripId: ID!, $name: String, $email: String) {
+        addTripMember(tripId: $tripId, name: $name, email: $email) { ${MEMBER_FIELDS} }
+      }`,
+      { tripId, name: name || null, email: email || null }
+    ).then((d) => d.addTripMember),
+
+  // Shares the trip with the account that uses this email through an existing person, or stops sharing (email null)
+  linkMember: (tripId, memberId, email) =>
+    gql(
+      `mutation LinkMember($tripId: ID!, $memberId: ID!, $email: String) {
+        linkTripMember(tripId: $tripId, memberId: $memberId, email: $email) { ${MEMBER_FIELDS} }
+      }`,
+      { tripId, memberId, email }
+    ).then((d) => d.linkTripMember),
 
   removeMember: (tripId, memberId) =>
     gql('mutation RemoveMember($tripId: ID!, $memberId: ID!) { removeTripMember(tripId: $tripId, memberId: $memberId) }', {

@@ -46,3 +46,11 @@ CREATE TABLE IF NOT EXISTS expense_shares (
 -- Databases created before the keys were deferrable.
 ALTER TABLE expenses ALTER CONSTRAINT expenses_paid_by_fkey DEFERRABLE INITIALLY DEFERRED;
 ALTER TABLE expense_shares ALTER CONSTRAINT expense_shares_member_id_fkey DEFERRABLE INITIALLY DEFERRED;
+
+-- Sharing a trip: a member can be linked to an account (user_id from user_db; not a foreign key, like
+-- trips.owner_id). That person can then open the trip and manage its expenses; only the owner changes the
+-- trip itself. email is the account's email when it was linked, shown to the owner.
+ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS email TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS trip_members_trip_user_key ON trip_members (trip_id, user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS trip_members_user_id_idx ON trip_members (user_id) WHERE user_id IS NOT NULL;

@@ -138,6 +138,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .airport-code { font-weight: 700; font-family: ui-monospace, Consolas, monospace; color: var(--accent-strong); min-width: 34px; }
 .airport-text { display: flex; flex-direction: column; min-width: 0; }
 .airport-text .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.share-heading { margin: 0 0 4px; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.badge-shared { align-self: flex-start; background: var(--accent-soft); color: var(--accent-strong); }
 .badge-live { margin-left: 6px; background: var(--accent-soft); color: var(--accent-strong); vertical-align: middle; }
 .source-note { margin: -4px 0 12px; font-size: 0.85rem; }
 .source-live { color: var(--accent-strong); }
@@ -326,7 +329,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .negative { color: var(--danger); font-weight: 600; }
 .member-list { margin-top: 8px; }
 .member-name { display: flex; align-items: center; gap: 10px; }
-.member-add { display: flex; gap: 8px; margin-top: 12px; }
+.member-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.member-add input { flex: 1 1 120px; min-width: 0; }
+.member-info { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .field-narrow { flex: 0 0 110px; }
 .split-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
 .split-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }

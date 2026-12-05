@@ -3,8 +3,13 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { toCents, splitEvenly, computeBalances } = require('../src/helpers/expenses');
-const { validateExpense, validateMember, validateExpenseFilters } = require('../src/helpers/validators');
+const { toCents, splitEvenly, computeBalances, planOwnerMember } = require('../src/helpers/expenses');
+const {
+  validateExpense,
+  validateMember,
+  validateMemberLink,
+  validateExpenseFilters,
+} = require('../src/helpers/validators');
 
 const members = [
   { id: 1, name: 'Alice' },
@@ -132,9 +137,51 @@ test('validateExpense rejects bad money, dates, categories and splits', () => {
 });
 
 test('validateMember and validateExpenseFilters', () => {
-  assert.deepEqual(validateMember({ body: { name: '  Bob ' } }), { name: 'Bob' });
+  assert.deepEqual(validateMember({ body: { name: '  Bob ' } }), { name: 'Bob', email: undefined });
   assert.ok(problems(validateMember, { name: 'x'.repeat(61) }));
   assert.ok(problems(validateMember, {}));
   assert.deepEqual(validateExpenseFilters({ query: { category: 'food' } }), { category: 'food' });
   assert.ok(problems(validateExpenseFilters, { category: 'fun' }));
+});
+
+test('validateMember: an email shares the trip, and is enough on its own', () => {
+  assert.deepEqual(validateMember({ body: { email: ' Bob@Example.com ' } }), { name: undefined, email: 'bob@example.com' });
+  assert.deepEqual(validateMember({ body: { name: 'Bobby', email: 'bob@example.com' } }), {
+    name: 'Bobby',
+    email: 'bob@example.com',
+  });
+  assert.ok(problems(validateMember, { email: 'not-an-email' }).some((d) => /email/.test(d)));
+  assert.ok(problems(validateMember, { name: 'Bob', email: 42 }).some((d) => /email/.test(d)));
+  assert.ok(problems(validateMember, { name: '', email: 'bob@example.com' }).some((d) => /name/.test(d)));
+});
+
+test('validateMemberLink: an email links the member, null unlinks, anything else is refused', () => {
+  assert.deepEqual(validateMemberLink({ body: { email: 'CAROL@example.com' } }), { email: 'carol@example.com' });
+  assert.deepEqual(validateMemberLink({ body: { email: null } }), { email: null });
+  assert.ok(problems(validateMemberLink, {}).some((d) => /email is required/.test(d)));
+  assert.ok(problems(validateMemberLink, { email: 'carol' }).some((d) => /valid email/.test(d)));
+});
+
+test('planOwnerMember: the owner is linked once, matched by name, or added', () => {
+  const owner = { id: 7, name: 'Alice Chen', firstName: 'Alice', email: 'alice@example.com' };
+  assert.deepEqual(planOwnerMember([{ id: 1, name: 'Bob', userId: 2 }, { id: 2, name: 'Alice Chen', userId: 7 }], owner), {
+    action: 'none',
+  });
+  // Added by hand before, with no account: that person is the owner.
+  assert.deepEqual(planOwnerMember([{ id: 3, name: 'alice chen', userId: null }], owner), { action: 'link', memberId: 3 });
+  assert.deepEqual(planOwnerMember([{ id: 4, name: 'Bob', userId: null }], owner), { action: 'add', name: 'Alice Chen' });
+  assert.deepEqual(planOwnerMember([], owner), { action: 'add', name: 'Alice Chen' });
+  // Added by hand with the first name only; the full name wins when both are there.
+  assert.deepEqual(planOwnerMember([{ id: 6, name: 'ALICE', userId: null }], owner), { action: 'link', memberId: 6 });
+  assert.deepEqual(
+    planOwnerMember([{ id: 6, name: 'Alice', userId: null }, { id: 8, name: 'Alice Chen', userId: null }], owner),
+    { action: 'link', memberId: 8 }
+  );
+  // A first name taken by another account is not the owner.
+  assert.deepEqual(planOwnerMember([{ id: 6, name: 'Alice', userId: 3 }], owner), { action: 'add', name: 'Alice Chen' });
+  // Another account already has that name on the trip.
+  assert.deepEqual(planOwnerMember([{ id: 5, name: 'Alice Chen', userId: 9 }], owner), {
+    action: 'add',
+    name: 'Alice Chen (owner)',
+  });
 });

@@ -164,9 +164,14 @@ enum ActivitySort { name price rating durationMinutes }
 
 enum TripStatus { upcoming past }
 
+"Who the signed-in user is on a trip: its owner, or a member the owner shared it with."
+enum TripRole { owner member }
+
 type Trip {
   id: ID!
   ownerId: ID!
+  "owner: can change everything. member: the trip was shared with you; you can open it and manage its expenses."
+  role: TripRole!
   title: String!
   destination: String!
   startDate: String!
@@ -406,11 +411,14 @@ input NewItineraryItemInput {
 
 enum ExpenseCategory { food transport lodging activity shopping other }
 
-"A person on the trip, by name (they do not need an account)."
+"A person on the trip, by name. Linked to an account (userId, email), they can open the shared trip too."
 type TripMember {
   id: ID!
   tripId: ID!
   name: String!
+  "The account the trip is shared with through this member, or null for a name only"
+  userId: ID
+  email: String
   createdAt: String!
 }
 
@@ -562,8 +570,13 @@ extend type Mutation {
   "itemIds must list every item of the day exactly once, in the new order. Returns the day."
   reorderItineraryItems(tripId: ID!, dayNumber: Int!, itemIds: [ID!]!): ItineraryDay!
 
-  "Add a person to the trip's shared expenses (CONFLICT if the name is already used)"
-  addTripMember(tripId: ID!, name: String!): TripMember!
+  """
+  Add a person to the trip (owner only; CONFLICT if the name or account is already on it). With an email,
+  the trip is shared with that account (BAD_USER_INPUT if no account uses it); without a name, the account's name is used.
+  """
+  addTripMember(tripId: ID!, name: String, email: String): TripMember!
+  "Share the trip with an account through this member, or stop sharing with email: null (owner only)"
+  linkTripMember(tripId: ID!, memberId: ID!, email: String): TripMember!
   "Remove a person (CONFLICT while they paid for or share an expense)"
   removeTripMember(tripId: ID!, memberId: ID!): Boolean!
   "Record an expense; every member named must be on the trip"

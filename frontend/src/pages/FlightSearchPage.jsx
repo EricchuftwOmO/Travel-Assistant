@@ -199,7 +199,9 @@ function AddToTripDialog({ flight, onClose }) {
   useEffect(() => {
     tripsApi
       .list({ status: 'upcoming' })
-      .then((list) => {
+      .then((all) => {
+        // Only the owner can add flights; trips shared with you are left out.
+        const list = all.filter((t) => t.role === 'owner');
         setTrips(list);
         if (list.length) setTripId(String(list[0].id));
       })

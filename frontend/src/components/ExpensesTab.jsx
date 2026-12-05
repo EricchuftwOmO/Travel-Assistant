@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { expensesApi } from '../api';
+import { useAuth } from '../auth';
 import { formatAmount, formatDate } from '../format';
 import ErrorMessage from './ErrorMessage';
 import Modal from './Modal';
@@ -193,7 +194,12 @@ function BalancesCard({ balances }) {
   );
 }
 
+// The people who share the costs. The trip owner is always one of them (and cannot be removed); the owner
+// adds and removes the others by name, and sharing the trip with an account (Share, at the top of the trip)
+// adds that person here too. Others see the list only.
 function MembersCard({ trip, members, onChanged }) {
+  const { user } = useAuth();
+  const isOwner = trip.role === 'owner';
   const [name, setName] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -204,7 +210,7 @@ function MembersCard({ trip, members, onChanged }) {
     setBusy(true);
     setError(null);
     try {
-      await expensesApi.addMember(trip.id, name.trim());
+      await expensesApi.addMember(trip.id, { name: name.trim() });
       setName('');
       onChanged();
     } catch (err) {
@@ -215,7 +221,8 @@ function MembersCard({ trip, members, onChanged }) {
   };
 
   const remove = async (member) => {
-    if (!window.confirm(`Remove ${member.name} from this trip?`)) return;
+    const access = member.email ? ' The trip will no longer be shared with them.' : '';
+    if (!window.confirm(`Remove ${member.name} from this trip?${access}`)) return;
     setError(null);
     try {
       await expensesApi.removeMember(trip.id, member.id);
@@ -230,38 +237,62 @@ function MembersCard({ trip, members, onChanged }) {
       <h2 className="section-title">
         People <span className="count">{members.length}</span>
       </h2>
-      <p className="muted small">Everyone who shares the costs, you included. They don't need an account.</p>
+      <p className="muted small">
+        {isOwner
+          ? "Everyone who shares the costs. They don't need an account; to let someone add expenses themselves, share the trip with them (Share, at the top)."
+          : "Everyone who shares the costs. Only the trip's owner can add or remove people."}
+      </p>
       <ErrorMessage error={error} />
       {members.length > 0 && (
         <ul className="plain-list member-list">
-          {members.map((member) => (
-            <li key={member.id} className="row-item">
-              <span className="member-name">
-                <span className="avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
-                {member.name}
-              </span>
-              <button type="button" className="icon-btn danger" aria-label={`Remove ${member.name}`} onClick={() => remove(member)}>
-                ✕
-              </button>
-            </li>
-          ))}
+          {members.map((member) => {
+            const isYou = member.userId != null && String(member.userId) === String(user?.id);
+            const isTripOwner = member.userId != null && String(member.userId) === String(trip.ownerId);
+            return (
+              <li key={member.id} className="row-item">
+                <span className="member-name">
+                  <span className="avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
+                  <span>
+                    {member.name}
+                    {isYou && <span className="muted"> (you)</span>}
+                  </span>
+                  {isTripOwner ? (
+                    <span className="badge badge-shared">Owner</span>
+                  ) : (
+                    member.userId != null && (
+                      <span className="badge badge-shared" title={`The trip is shared with ${member.email}`}>
+                        Shared
+                      </span>
+                    )
+                  )}
+                </span>
+                {isOwner && !isTripOwner && (
+                  <button type="button" className="icon-btn danger" aria-label={`Remove ${member.name}`} onClick={() => remove(member)}>
+                    ✕
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
-      <form className="member-add" onSubmit={add}>
-        <input
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-            setError(null);
-          }}
-          placeholder="Name"
-          maxLength={60}
-          aria-label="Name"
-        />
-        <button type="submit" className="btn btn-ghost" disabled={busy || !name.trim()}>
-          Add
-        </button>
-      </form>
+      {isOwner && (
+        <form className="member-add" onSubmit={add}>
+          <input
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError(null);
+            }}
+            placeholder="Name"
+            maxLength={60}
+            aria-label="Name"
+          />
+          <button type="submit" className="btn btn-ghost" disabled={busy || !name.trim()}>
+            Add
+          </button>
+        </form>
+      )}
     </section>
   );
 }
@@ -291,13 +322,16 @@ const SPLIT_MODES = [
 ];
 
 function ExpenseDialog({ trip, members, expense, defaultCurrency, onClose, onSaved }) {
+  const { user } = useAuth();
+  // A new expense is paid by you when you are on the trip through your account, otherwise by the first person.
+  const you = members.find((m) => m.userId != null && String(m.userId) === String(user?.id));
   const [form, setForm] = useState(() => ({
     title: expense?.title ?? '',
     amount: expense ? String(expense.amount) : '',
     currency: expense?.currency ?? defaultCurrency,
     category: expense?.category ?? 'food',
     spentOn: expense?.spentOn?.slice(0, 10) ?? defaultDate(trip),
-    paidBy: expense?.paidBy.memberId ?? members[0].id,
+    paidBy: expense?.paidBy.memberId ?? (you ?? members[0]).id,
   }));
   const [split, setSplit] = useState(() => readSplit(expense, members));
   const [error, setError] = useState(null);

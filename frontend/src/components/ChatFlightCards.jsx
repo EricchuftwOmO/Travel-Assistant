@@ -66,9 +66,12 @@ function ConfirmAddDialog({ flight, currentTrip, onClose, onAdded }) {
   useEffect(() => {
     tripsApi
       .list({ status: 'upcoming' })
-      .then((list) => {
-        // The trip on screen first, even if it is not upcoming.
-        const all = currentTrip && !list.some((t) => String(t.id) === String(currentTrip.id)) ? [currentTrip, ...list] : list;
+      .then((upcoming) => {
+        // Only the owner can add flights, so trips shared with you are left out.
+        // The trip on screen comes first, even if it is not upcoming.
+        const list = upcoming.filter((t) => t.role === 'owner');
+        const own = currentTrip?.role === 'owner' ? currentTrip : null;
+        const all = own && !list.some((t) => String(t.id) === String(own.id)) ? [own, ...list] : list;
         setTrips(all);
         setTripId((current) => current || (all[0] ? String(all[0].id) : ''));
       })
