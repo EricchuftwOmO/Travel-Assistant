@@ -9,6 +9,7 @@
 
 const express = require('express');
 const Groq = require('groq-sdk');
+const { aiMetrics } = require('./metrics');
 const { HttpError, badRequest, notFound } = require('./errors');
 
 const MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
@@ -200,10 +201,10 @@ const SYSTEM_PROMPT =
 const groqJson = () => {
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: MODEL_TIMEOUT_MS, maxRetries: 0 });
     return async (messages) => {
-        const completion = await groq.chat.completions.create({
+        const completion = await aiMetrics.modelCall('trip-notes', () => groq.chat.completions.create({
             model: MODEL, temperature: 0.3, max_completion_tokens: 2500,
             response_format: { type: 'json_object' }, messages,
-        });
+        }));
         return completion.choices?.[0]?.message?.content ?? '';
     };
 };
@@ -277,6 +278,7 @@ function notesRouter({
     const router = express.Router();
 
     router.post('/trip-notes', async (req, res) => {
+        const started = performance.now();
         // The gateway checks the token and sends the caller's id; the trip service trusts the same header.
         const userId = positiveInt(req.get('X-User-Id'));
         if (!userId) throw new HttpError(401, 'UNAUTHORIZED', 'A signed-in user is required (X-User-Id comes from the API gateway)');
@@ -294,6 +296,8 @@ function notesRouter({
         const model = complete || (process.env.GROQ_API_KEY ? groqJson() : null);
         const modelNotes = model ? await askModel(facts, model) : null;   // steps 4 and 5
         const notes = modelNotes ? mergeNotes(modelNotes, facts) : ruleNotes(facts);
+        // No model: the mock (stub). A model that failed or answered badly: the rule-based fallback.
+        aiMetrics.recordRequest('trip-notes', modelNotes ? 'llm' : model ? 'fallback' : 'stub', performance.now() - started);
 
         res.json({
             trip_id: data.trip.id,

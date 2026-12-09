@@ -25,10 +25,11 @@ async function validateToken(config, authorization, requestId) {
 
     let res;
     try {
-        res = await fetch(new URL('/api/auth/validate', user.url), {
+        const call = () => fetch(new URL('/api/auth/validate', user.url), {
             headers: { Authorization: authorization, 'X-Request-Id': requestId, Accept: 'application/json' },
             signal: AbortSignal.timeout(user.timeoutMs),
         });
+        res = config.metrics ? await config.metrics.timed('user', call) : await call();
     } catch (err) {
         if (err.name === 'TimeoutError') {
             throw new GatewayError(504, 'UPSTREAM_TIMEOUT', `user service did not respond within ${user.timeoutMs} ms`);

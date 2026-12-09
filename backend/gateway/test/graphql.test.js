@@ -56,6 +56,13 @@ const ADVICE = { id: 1, user_id: '7', trip_id: 1, topic: 'packing', prompt: 'Wha
 const TRIP = { id: 1, ownerId: 7, title: 'Japan Trip', destination: 'Tokyo', startDate: '2027-01-28', endDate: '2027-02-03',
     createdAt: '2026-11-06T18:00:00.000Z' };
 
+const OUTCOMES = { llm: 2, stub: 0, fallback: 1, failed: 0 };
+const AI_USAGE = { since: '2026-12-09T00:00:00.000Z', model: 'openai/gpt-oss-20b', bucketSeconds: 10, requests: 3, outcomes: OUTCOMES,
+    avgMs: 1500, p95Ms: 2400, modelCalls: { total: 4, failed: 1, rate_limited: 1, timeout: 0, other: 0 },
+    tokens: { prompt: 900, completion: 300, total: 1200 },
+    features: [{ feature: 'advice', requests: 2, outcomes: OUTCOMES, avgMs: 1800, tokens: 1000 }],
+    series: [{ t: '2026-12-09T00:00:00.000Z', requests: 3, failures: 1, tokens: 1200 }] };
+
 function stub(name, listItem, base) {
     return listen((req, res) => {
         seen.push({ service: name, url: req.url, authorization: req.headers.authorization });
@@ -130,6 +137,7 @@ before(async () => {
         seen.push({ service: 'llm', method: req.method, url: req.url, authorization: req.headers.authorization, userId: req.headers['x-user-id'], body });
         const { pathname } = new URL(req.url, 'http://x');
         if (req.method === 'GET' && pathname === '/api/advice') return json(res, 200, { count: 1, total: 1, data: [ADVICE] });
+        if (req.method === 'GET' && pathname === '/metrics') return json(res, 200, AI_USAGE);
         if (req.method === 'POST' && pathname === '/api/advice/trip-notes') {
             if (body.trip_id !== 1) return json(res, 404, { error: { code: 'NOT_FOUND', message: `Trip ${body.trip_id} not found` } });
             return json(res, 200, { trip_id: 1, destination: 'Tokyo', start_date: '2027-01-28', end_date: '2027-02-03', source: 'stub', model: 'stub',
@@ -561,4 +569,32 @@ test('advice: the user id comes from the user service, never from the client', a
         assert.equal(anon.errors[0].extensions.code, 'UNAUTHENTICATED', query);
     }
     assert.equal(seen.filter((r) => r.service === 'llm').length, 0);
+});
+
+test('metrics: needs a login, counts the calls to each service and adds the AI usage from the LLM service', async () => {
+    const anon = await gql('{ metrics { since } }', { auth: false });
+    assert.equal(anon.errors[0].extensions.code, 'UNAUTHENTICATED');
+
+    // The earlier tests went through the gateway, so the flight service has traffic, including 404s
+    const { data, errors } = await gql(`{ metrics {
+        bucketSeconds windowSeconds
+        services { name label requests errors errorRate totalClientErrors series { requests } }
+        ai { model requests outcomes { llm fallback } modelCalls { total rateLimited } tokens { total } features { feature tokens } }
+        aiError
+    } }`);
+    assert.equal(errors, undefined);
+    const m = data.metrics;
+    assert.equal(m.bucketSeconds, 10);
+    assert.equal(m.windowSeconds, 600);
+    assert.deepEqual(m.services.map((s) => s.name), ['user', 'trip', 'flight', 'hotel', 'carRental', 'search', 'llm']);
+    const flight = m.services.find((s) => s.name === 'flight');
+    assert.ok(flight.requests > 0);
+    assert.ok(flight.totalClientErrors > 0, 'flight(id: 999) was a 404');
+    assert.equal(flight.series.length, 60);
+    assert.equal(flight.series.reduce((sum, p) => sum + p.requests, 0), flight.requests);
+    assert.ok(m.services.find((s) => s.name === 'user').requests > 0, 'login checks are counted too');
+    assert.equal(m.aiError, null);
+    assert.deepEqual(m.ai.modelCalls, { total: 4, rateLimited: 1 });
+    assert.equal(m.ai.tokens.total, 1200);
+    assert.deepEqual(m.ai.features, [{ feature: 'advice', tokens: 1000 }]);
 });

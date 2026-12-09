@@ -6,6 +6,7 @@ const express = require('express');
 const swaggerUi = require('swagger-ui-express');
 const YAML = require('yaml');
 const { createCrudRouter } = require('./crud');
+const { aiMetrics } = require('./metrics');
 
 function createApp({ pool, cache, resource, hooks, serviceName, extend }) {
     const app = express();
@@ -20,6 +21,9 @@ function createApp({ pool, cache, resource, hooks, serviceName, extend }) {
             res.status(503).json({ status: 'down', service: serviceName, reason: 'database unavailable' });
         }
     });
+
+    // AI usage for the analytics dashboard. Only the gateway reaches it (the port is private to Docker).
+    app.get('/metrics', (req, res) => res.json(aiMetrics.snapshot()));
 
     const specPath = path.join(__dirname, '..', 'openapi.yaml');
     app.use('/docs', swaggerUi.serve, swaggerUi.setup(YAML.parse(fs.readFileSync(specPath, 'utf8'))));

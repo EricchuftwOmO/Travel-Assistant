@@ -114,12 +114,36 @@ const resolvers = {
             });
         },
 
+        // Two sources: the gateway's own traffic counts and the LLM Service's AI usage. The dashboard asks every
+        // few seconds, so the call to /metrics is not itself counted as LLM traffic. Without the LLM Service
+        // the traffic is still returned, with ai null and the reason in aiError.
+        metrics: async (_p, _a, ctx) => {
+            await requireUserId(ctx);
+            const traffic = ctx.config.metrics.snapshot();
+            const llm = ctx.config.services.llm;
+            try {
+                const res = await fetch(new URL('/metrics', llm.url), {
+                    headers: { Accept: 'application/json', 'X-Request-Id': ctx.requestId },
+                    signal: AbortSignal.timeout(2000),
+                });
+                if (!res.ok) throw new Error(`LLM service returned ${res.status}`);
+                return { ...traffic, ai: await res.json(), aiError: null };
+            } catch (err) {
+                const reason = err.name === 'TimeoutError' ? 'did not answer in time' : 'is unavailable';
+                return { ...traffic, ai: null, aiError: `The LLM service ${reason}, so AI usage can't be shown` };
+            }
+        },
+
         // Account data lives in the User Service. These are null (not an error) when nobody is signed in.
         me: (_p, _a, ctx) => signedOut(asToken(ctx, 'user', { path: '/api/users/me' })),
         myLanguageSettings: (_p, _a, ctx) =>
             signedOut(asToken(ctx, 'user', { path: '/api/users/me/language-settings' })),
         myTravelPreferences: (_p, _a, ctx) =>
             signedOut(asToken(ctx, 'user', { path: '/api/users/me/travel-preferences' })),
+    },
+
+    AiModelCalls: {
+        rateLimited: (calls) => calls.rate_limited,
     },
 
     Mutation: {

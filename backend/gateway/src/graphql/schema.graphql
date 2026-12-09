@@ -89,6 +89,13 @@ type Query {
   trip (Trip Service), checks the plan, asks the model once (no tools) for JSON notes and checks them. Nothing is saved.
   """
   tripNotes(tripId: ID!): TripNotes!
+
+  """
+  Live traffic and AI usage for the analytics dashboard (sign-in required). Combines two sources: the gateway's
+  own count of the calls it makes to each service, and the LLM Service's AI usage (its GET /metrics).
+  Counts are kept in memory, so they start again when the gateway or the LLM Service restarts.
+  """
+  metrics: Metrics!
 }
 
 enum SortOrder { asc desc }
@@ -587,4 +594,115 @@ extend type Mutation {
 
   "Ask the AI assistant; the answer is saved and returned. The advice belongs to the signed-in user."
   askAdvice(tripId: ID, topic: AdviceTopic, prompt: String!): Advice!
+}
+
+# ---------- Analytics dashboard ----------
+
+"Traffic and AI usage. The window is the last windowSeconds, in buckets of bucketSeconds."
+type Metrics {
+  generatedAt: String!
+  "When the gateway started counting"
+  since: String!
+  bucketSeconds: Int!
+  windowSeconds: Int!
+  "The calls the gateway made to each service"
+  services: [ServiceTraffic!]!
+  "AI usage from the LLM Service, or null when it can't be reached (aiError says why)"
+  ai: AiUsage
+  aiError: String
+}
+
+"Calls the gateway made to one service: REST requests it forwarded, GraphQL resolver calls and login checks."
+type ServiceTraffic {
+  "The gateway's name for the service, e.g. carRental"
+  name: String!
+  "The name to show, e.g. Car rental"
+  label: String!
+  "Calls in the window"
+  requests: Int!
+  "Server errors in the window: 5xx answers, timeouts and the service being down"
+  errors: Int!
+  "errors / requests in the window, 0 to 1"
+  errorRate: Float!
+  "Average latency in the window (ms), null without calls"
+  avgMs: Float
+  "95th percentile latency in the window (ms)"
+  p95Ms: Float
+  "Calls since the gateway started"
+  totalRequests: Int!
+  "Server errors since the gateway started"
+  totalErrors: Int!
+  "4xx answers since the gateway started (the client's mistake, so not counted as errors)"
+  totalClientErrors: Int!
+  "One point per bucket, oldest first"
+  series: [TrafficPoint!]!
+}
+
+type TrafficPoint {
+  "Start of the bucket (ISO time)"
+  t: String!
+  requests: Int!
+  errors: Int!
+}
+
+"AI usage since the LLM Service started."
+type AiUsage {
+  since: String!
+  "The model in use, or stub when the service runs without an API key"
+  model: String!
+  "Questions (advice) and trip-notes calls"
+  requests: Int!
+  outcomes: AiOutcomes!
+  "Average time to answer a request (ms)"
+  avgMs: Float
+  p95Ms: Float
+  modelCalls: AiModelCalls!
+  tokens: AiTokens!
+  features: [AiFeatureUsage!]!
+  "Requests, failures (failed or fallback) and tokens per bucket, oldest first"
+  series: [AiPoint!]!
+}
+
+"How requests were answered"
+type AiOutcomes {
+  "By the model"
+  llm: Int!
+  "By the mock (no API key)"
+  stub: Int!
+  "By the rule-based fallback after the model failed or answered badly"
+  fallback: Int!
+  "Not at all: the model failed and there was no fallback"
+  failed: Int!
+}
+
+"Calls to the model (one question can make several while the agent searches flights)"
+type AiModelCalls {
+  total: Int!
+  failed: Int!
+  "Failed with 429 (rate limit)"
+  rateLimited: Int!
+  timeout: Int!
+  other: Int!
+}
+
+type AiTokens {
+  prompt: Int!
+  completion: Int!
+  total: Int!
+}
+
+type AiFeatureUsage {
+  "advice (the chat, a tool-calling chain) or trip-notes (a fixed chain)"
+  feature: String!
+  requests: Int!
+  outcomes: AiOutcomes!
+  avgMs: Float
+  tokens: Int!
+}
+
+type AiPoint {
+  t: String!
+  requests: Int!
+  failures: Int!
+  tokens: Int!
 }

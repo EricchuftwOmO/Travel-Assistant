@@ -8,8 +8,11 @@ const { requireLogin } = require('./auth');
 const { healthHandler } = require('./health');
 const { createGraphql } = require('./graphql');
 const { notFound, errorHandler } = require('./errors');
+const { createMetrics } = require('./metrics');
 
-function createApp(config) {
+function createApp(baseConfig) {
+    // One traffic recorder per gateway, shared by the proxy, the GraphQL resolvers and the login check.
+    const config = { ...baseConfig, metrics: baseConfig.metrics || createMetrics() };
     const app = express();
     const routeTable = buildRouteTable(config.services);
 
@@ -39,6 +42,8 @@ function createApp(config) {
         const route = matchRoute(routeTable, req.path);
         if (!route) return next();
         res.locals.service = route.service;
+        const start = performance.now();
+        res.on('finish', () => config.metrics.record(route.service, res.statusCode, performance.now() - start));
         proxies.get(route)(req, res, next);
     });
 

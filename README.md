@@ -21,6 +21,9 @@ curl http://localhost:8080/health
 
 Then open the app at **http://localhost:5173** and log in as `alice@example.com` / `Password123!`.
 
+**Dashboard** (top bar): live calls and server errors per service, counted by the gateway, and AI usage (requests,
+answer time, tokens, failed model calls) from the LLM service. It refreshes every 5 seconds.
+
 To work on the frontend with hot reload instead: `cd frontend && npm install && npm run dev` (the backend still runs in Docker).
 
 > Upgrading from an older checkout? Accounts moved out of `trip_db` into the new `user_db`, so reset the sample data once with `docker compose down -v`.
