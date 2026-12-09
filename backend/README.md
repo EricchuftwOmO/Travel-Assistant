@@ -65,7 +65,9 @@ sees the results, and decides what to do next. At most 2 searches per question (
 and when the 45 s time budget runs low, it must answer. The tool only reads (GET /api/flights on the flight service);
 the model is told today's date and must only quote flights from the results. The answer is saved with `tool_steps`
 and up to 5 `flights` (JSON), which GraphQL returns as `steps` and `flights`. The chat shows them as cards; adding
-one to a trip needs the user to pick a trip and confirm. Without a key it answers with a travel joke (stub mode).
+one to a trip needs the user to pick a trip and confirm. In mock mode (`AI_MOCK=true`, or no key) a mock
+(`src/mock.js`) takes the model's place in the same chain: it searches flights when a question names two airports and
+otherwise gives a realistic sample answer for the subject asked about (source `stub`).
 
 ## Live flight search (SerpApi Google Flights)
 
@@ -107,7 +109,7 @@ Errors: `{ "error": { "code", "message", "details" } }`. A `400` lists every bad
 ## LLM service
 
 - `POST /api/advice` with a `prompt` and no `content` asks Groq for the answer (`GROQ_API_KEY`, `LLM_MODEL`).
-  Without a key it answers with a travel joke (`source: "stub"`). A model failure returns `502 LLM_UNAVAILABLE`.
+  In mock mode (`AI_MOCK=true`, or no key) it gives a realistic sample answer (`source: "stub"`). A model failure returns `502 LLM_UNAVAILABLE`.
 - `POST /api/advice/trip-notes` (`src/notes.js`, GraphQL `tripNotes`) is a **fixed chain** for pre-trip notes. The
   code calls the user service (`/api/users/me`, home country) and the trip service (trip, flights, each day's
   places) in a set order, checks the plan itself (places before the flight lands, empty days), asks Groq once with

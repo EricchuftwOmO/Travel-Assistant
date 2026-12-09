@@ -21,7 +21,7 @@ const SERVICE_COLORS = {
 
 const OUTCOMES = [
   { key: 'llm', label: 'Answered by the model', color: 'var(--status-good)', icon: '✓' },
-  { key: 'stub', label: 'Mock answer (no API key)', color: 'var(--status-neutral)', icon: '○' },
+  { key: 'stub', label: 'Mock mode answer', color: 'var(--status-neutral)', icon: '○' },
   { key: 'fallback', label: 'Rule-based fallback', color: 'var(--status-warning)', icon: '!' },
   { key: 'failed', label: 'Failed', color: 'var(--status-critical)', icon: '✕' },
 ];

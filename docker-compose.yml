@@ -197,6 +197,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-20b}
+      # true: mock mode even with a key (realistic sample answers, no model calls)
+      AI_MOCK: ${AI_MOCK:-false}
       # the LLM service calls these directly (internal network): the flight service for the assistant's
       # search_flights tool, the user and trip services for pre-trip notes
       FLIGHT_SERVICE_URL: http://flight-service:3004

@@ -237,12 +237,9 @@ export default function ChatWidget() {
             {history?.map((message) => (
               <div key={`h-${message.id}`} className={`chat-row chat-row-${message.role === 'user' ? 'user' : 'bot'} chat-row-old`}>
                 <div className={`chat-bubble chat-bubble-${message.role}`}>
-                  {message.stub
-                    ? questionOf(message.text)
-                    : message.role === 'assistant'
-                      ? <ChatMarkdown text={message.text} />
-                      : message.text}
+                  {message.role === 'assistant' ? <ChatMarkdown text={message.text} /> : message.text}
                   <ChatSteps steps={message.steps} />
+                  {message.stub && <span className="chat-stub">Sample answer (mock mode)</span>}
                 </div>
                 <ChatFlightCards flights={message.flights} currentTrip={trip} />
               </div>
@@ -271,15 +268,12 @@ export default function ChatWidget() {
             {messages.map((message) => (
               <div key={message.id} className={`chat-row chat-row-${message.role === 'user' ? 'user' : 'bot'}`}>
                 <div className={`chat-bubble chat-bubble-${message.role}`}>
-                  {/* A placeholder answer repeats the whole prompt; leave out the trip note added to it. */}
-                  {message.stub
-                    ? questionOf(message.text)
-                    : message.role === 'assistant'
-                      ? <ChatMarkdown text={message.text} />
-                      : message.text}
+                  {message.role === 'assistant' ? <ChatMarkdown text={message.text} /> : message.text}
                   <ChatSteps steps={message.steps} />
                   {message.stub && (
-                    <span className="chat-stub">No LLM key is set, so for now I can only tell travel jokes. 😄</span>
+                    <span className="chat-stub" title="No language model is connected (AI_MOCK=true or no API key)">
+                      Sample answer (mock mode)
+                    </span>
                   )}
                   {message.role === 'error' && (
                     <button type="button" className="link-btn small" onClick={() => send(message.retry)} disabled={sending}>
