@@ -1,8 +1,9 @@
-// Asks the language model (Groq) for advice. Without GROQ_API_KEY it answers with a travel joke (stub mode).
+// Asks the language model (Groq) for advice. In mock mode (AI_MOCK=true, or no GROQ_API_KEY) a mock stands in for
+// the model in the same chain and gives a realistic sample answer (see mock.js).
 
 const Groq = require('groq-sdk');
 const { HttpError } = require('./errors');
-const { pickJoke } = require('./jokes');
+const { isMockMode, mockCompletion } = require('./mock');
 const { runAgent } = require('./agent');
 const { aiMetrics } = require('./metrics');
 
@@ -33,30 +34,24 @@ async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
     const started = performance.now();
     const done = (outcome) => aiMetrics.recordRequest('advice', outcome, performance.now() - started);
 
-    // Stub mode: no model to ask, so answer with a travel joke (labelled "stub" for clients).
-    if (!process.env.GROQ_API_KEY && !complete) {
-        done('stub');
-        return {
-            content: pickJoke(),
-            model: 'stub',
-            source: 'stub',
-        };
-    }
+    // Mock mode: the mock stands in for the model in the same chain (it can search flights too),
+    // and the answer is labelled "stub" so the app can say it is a sample answer.
+    const mock = !complete && isMockMode();
 
     try {
         // A tool-calling chain: the model may search flights (up to the cap) before it answers.
         const { content, steps, flights } = await runAgent({
             prompt: `Topic: ${topic}\nQuestion: ${prompt}`,
-            complete: complete || groqCompletion(),
+            complete: complete || (mock ? mockCompletion() : groqCompletion()),
             flightServiceUrl: FLIGHT_SERVICE_URL,
             fetchImpl,
         });
         if (!content) throw new Error('empty reply');
-        done('llm');
+        done(mock ? 'stub' : 'llm');
         return {
             content,
-            model: MODEL,
-            source: 'llm',
+            model: mock ? 'stub' : MODEL,
+            source: mock ? 'stub' : 'llm',
             // Saved with the advice so the app can show what was searched and the flights found.
             tool_steps: steps.length ? JSON.stringify(steps) : null,
             flights: flights.length ? JSON.stringify(flights) : null,

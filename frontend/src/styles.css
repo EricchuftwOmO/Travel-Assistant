@@ -249,7 +249,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .chat-bubble-user { background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
 .chat-bubble-assistant { background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 .chat-bubble-error { background: var(--danger-soft); color: var(--danger); border-bottom-left-radius: 4px; }
-.chat-stub { font-size: 0.75rem; color: var(--muted); }
+.chat-stub { display: block; margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
 .chat-row { flex-direction: column; }
 .chat-row-user { align-items: flex-end; }
 .chat-row-bot { align-items: flex-start; }

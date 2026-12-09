@@ -3,11 +3,13 @@
 // Two levels are counted:
 //   - requests: one per question (advice) or per trip-notes call, with how it was answered:
 //       llm      the model answered
-//       stub     no API key, so the mock answer was used
+//       stub     mock mode (AI_MOCK=true or no API key): the mock answered
 //       fallback the model failed or answered badly, so the rule-based answer was used (trip notes)
 //       failed   the model failed and there was nothing to fall back to (advice: 502)
 //   - model calls: every call to Groq (one question can make several while the agent searches flights),
 //     with its latency, tokens and, when it failed, why (rate_limited, timeout, other).
+
+const { isMockMode } = require('./mock');
 
 const BUCKET_MS = 10_000;
 const BUCKETS = 60;
@@ -106,7 +108,7 @@ function createAiMetrics({ now = Date.now } = {}) {
         return {
             generatedAt: new Date(now()).toISOString(),
             since: new Date(startedAt).toISOString(),
-            model: process.env.GROQ_API_KEY ? (process.env.LLM_MODEL || 'openai/gpt-oss-20b') : 'stub',
+            model: isMockMode() ? 'stub' : (process.env.LLM_MODEL || 'openai/gpt-oss-20b'),
             bucketSeconds: BUCKET_MS / 1000,
             requests,
             outcomes: Object.fromEntries(OUTCOMES.map((o) => [o, sum((f) => f.outcomes[o])])),

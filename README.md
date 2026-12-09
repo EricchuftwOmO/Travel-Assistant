@@ -33,8 +33,9 @@ To work on the frontend with hot reload instead: `cd frontend && npm install && 
 Stop with `docker compose down` (keeps data) or `docker compose down -v` (back to sample data).
 Ports and environment variables: [`deploy/DEPLOY.md`](deploy/DEPLOY.md).
 
-**Optional:** `cp .env.example .env` and set `GROQ_API_KEY` for real model answers. Without it the LLM service
-answers questions with travel jokes (`"source": "stub"`) and picks with simple rules. `.env` is git-ignored.
+**Optional:** `cp .env.example .env` and set `GROQ_API_KEY` for real model answers. Without it (or with `AI_MOCK=true`)
+the LLM service runs in mock mode: the assistant gives realistic sample answers (`"source": "stub"`) and still searches
+flights for questions like "Flights from SEA to HND", and pre-trip notes come from rules. `.env` is git-ignored.
 
 **Optional:** set `SERPAPI_API_KEY` (from serpapi.com) for live Google Flights results when a search has from, to and a
 future date. Then: `docker compose up -d flight-service`. Without it, Flight Search uses the stored catalog.

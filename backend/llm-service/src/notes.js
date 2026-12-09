@@ -4,12 +4,14 @@
 //   3. the code checks the plan itself (activities before the flight lands, empty days, ...)
 //   4. Groq, called once with NO tools, returns JSON notes
 //   5. the code checks that JSON (categories, days and item ids must match the trip) and keeps its own findings
-// Without a key, or when the model fails or answers badly, the notes come from rules over the same data (stub mode).
+// In mock mode (AI_MOCK=true, or no key), or when the model fails or answers badly, the notes come from rules over the
+// same data (source "stub").
 // Nothing is written anywhere: the notes are only shown.
 
 const express = require('express');
 const Groq = require('groq-sdk');
 const { aiMetrics } = require('./metrics');
+const { isMockMode } = require('./mock');
 const { HttpError, badRequest, notFound } = require('./errors');
 
 const MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
@@ -293,7 +295,7 @@ function notesRouter({
         if (!data) throw notFound(`Trip ${tripId} not found`);
 
         const facts = buildFacts(data, traveler);                         // step 3
-        const model = complete || (process.env.GROQ_API_KEY ? groqJson() : null);
+        const model = complete || (isMockMode() ? null : groqJson());
         const modelNotes = model ? await askModel(facts, model) : null;   // steps 4 and 5
         const notes = modelNotes ? mergeNotes(modelNotes, facts) : ruleNotes(facts);
         // No model: the mock (stub). A model that failed or answered badly: the rule-based fallback.

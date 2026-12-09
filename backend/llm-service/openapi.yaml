@@ -3,8 +3,8 @@ info:
   title: Travel Assistant - Advice Service
   version: 1.0.0
   description: 'Saved travel advice. When a new advice record is created without "content", the LLM service asks
-    the language model to answer the "prompt" and stores the answer. Without an API key it stores a
-    travel joke (source "stub") so the service still works offline. Errors use { "error": { "code",
+    the language model to answer the "prompt" and stores the answer. In mock mode (AI_MOCK=true,
+    or no API key) it stores a realistic sample answer (source "stub") so the service still works offline. Errors use { "error": { "code",
     "message", "details" } }.'
 servers:
   - url: http://localhost:3008
@@ -206,7 +206,7 @@ paths:
       summary: Create a advice
       operationId: createAdvice
       description: Send every required field. If "content" is left out, the language model writes it from "prompt"
-        (source "llm"); with no API key a travel joke is stored (source "stub"). A model failure returns 502
+        (source "llm"); in mock mode a realistic sample answer is stored (source "stub"). A model failure returns 502
         LLM_UNAVAILABLE.
       requestBody:
         required: true
@@ -381,7 +381,7 @@ components:
       type: object
       properties:
         llm: { type: integer, description: Answered by the model }
-        stub: { type: integer, description: Mock answer (no GROQ_API_KEY) }
+        stub: { type: integer, description: 'Mock mode: AI_MOCK=true or no GROQ_API_KEY' }
         fallback: { type: integer, description: Rule-based answer after the model failed or answered badly }
         failed: { type: integer, description: No answer (502) }
     Advice:
@@ -444,7 +444,7 @@ components:
             - stub
             - user
             - null
-          description: llm = model answer, stub = a travel joke (no API key), user = content supplied by the caller
+          description: llm = model answer, stub = sample answer from mock mode (AI_MOCK=true or no API key), user = content supplied by the caller
         created_at:
           type: string
           format: date-time

@@ -2588,7 +2588,7 @@ paths:
       summary: Create a advice
       operationId: createAdvice
       description: Send every required field. If "content" is left out, the language model writes it from "prompt"
-        (source "llm"); with no API key a placeholder is stored (source "stub"). A model failure returns 502
+        (source "llm"); in mock mode (AI_MOCK=true or no API key) a realistic sample answer is stored (source "stub"). A model failure returns 502
         LLM_UNAVAILABLE. The gateway allows 40 s for this call.
       requestBody:
         required: true
@@ -3946,7 +3946,7 @@ components:
             - stub
             - user
             - null
-          description: llm = model answer, stub = placeholder (no API key), user = content supplied by the caller
+          description: llm = model answer, stub = sample answer from mock mode (AI_MOCK=true or no API key), user = content supplied by the caller
         created_at:
           type: string
           format: date-time
