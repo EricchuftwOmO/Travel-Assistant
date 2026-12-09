@@ -93,13 +93,24 @@ a client-sent `X-User-Id` is always removed.
 - `GET /api/health`: calls `/health` on every configured service. `200 "ok"` if all are up, otherwise `503 "degraded"`
   with the status of each.
 
+## Metrics (analytics dashboard)
+
+`src/metrics.js` counts, in memory, every call the gateway makes to each service: REST requests the proxy forwards,
+GraphQL resolver calls and login checks. A 5xx answer, a timeout or a service that is down is an error; a 4xx is
+counted apart (the client's mistake). It keeps 10-second buckets for the last 10 minutes and totals since start.
+
+The GraphQL query `metrics` (sign-in required) returns these counts together with the LLM Service's AI usage
+(`GET /metrics` there: requests, how they were answered, latency, tokens and failed model calls). If the LLM Service
+is down the traffic is still returned, with `ai: null` and the reason in `aiError`. The frontend's Dashboard page
+asks for it every 5 seconds.
+
 ## Run
 
 ```sh
 cd backend/gateway
 npm install
 npm start        # defaults work locally; see .env.example
-npm test         # 42 tests with stub services
+npm test         # 47 tests with stub services
 ```
 
 In `docker-compose.yml` the gateway is the only service with a public port.
@@ -115,6 +126,7 @@ src/graphql/        GraphQL schema, resolvers, calls to the services
 src/proxy.js        proxy per route, 502/504 errors
 src/middleware.js   request IDs, CORS, logging
 src/health.js       combined health check
+src/metrics.js      traffic counts per service (dashboard)
 src/errors.js       JSON errors
 test/               node:test tests
 ```

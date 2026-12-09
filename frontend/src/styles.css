@@ -364,3 +364,86 @@ label.split-name { cursor: pointer; }
   .user-name { display: none; }
   .item-actions .icon-btn { width: 26px; }
 }
+
+/* Analytics dashboard. Series colours: a validated categorical palette, stepped separately for dark mode. */
+.dash {
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2;
+  --status-good: #0aac23; --status-warning: #fbb315; --status-critical: #dc3c3d; --status-neutral: #9aa3ab;
+  --chart-grid: #e7e7e7; --chart-axis: #c2c2c2; --chart-hover: rgba(15, 23, 42, 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  .dash {
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef;
+    --status-neutral: #6b7680;
+    --chart-grid: #2a343d; --chart-axis: #475260; --chart-hover: rgba(255, 255, 255, 0.05);
+  }
+}
+.dash-body { display: flex; flex-direction: column; gap: 20px; transition: opacity 0.2s; }
+.dash-stale { opacity: 0.6; }
+.live-line { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-good) 25%, transparent); }
+.live-dot.is-paused { background: var(--status-neutral); box-shadow: none; }
+
+.stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat-tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+.dash-card .stat-tile { background: var(--surface-muted); border-color: transparent; }
+.stat-label { font-size: 0.85rem; color: var(--muted); }
+.stat-value { font-size: 1.6rem; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.stat-detail { margin-top: 2px; }
+.status-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 0.7rem; font-weight: 700; color: #fff; flex: none; }
+.stat-value .status-icon { width: 22px; height: 22px; font-size: 0.8rem; }
+.status-good { background: var(--status-good); }
+.status-critical { background: var(--status-critical); }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+
+.dash-card { display: flex; flex-direction: column; gap: 14px; }
+.dash-card .card-header { margin-bottom: 0; }
+.dash-subhead { font-size: 0.95rem; margin-top: 6px; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
+.segmented button { border: 0; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 600; padding: 6px 12px; cursor: pointer; }
+.segmented button + button { border-left: 1px solid var(--border); }
+.segmented button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-strong); }
+
+.chart { position: relative; width: 100%; }
+.chart-plot { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.chart-grid { stroke: var(--chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
+.chart-baseline { stroke: var(--chart-axis); stroke-width: 1; shape-rendering: crispEdges; }
+.chart-tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-hover-band { fill: var(--chart-hover); }
+.chart-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 8px; padding: 0; font-size: 0.85rem; color: var(--muted); }
+.chart-legend li { display: flex; align-items: center; gap: 6px; }
+.legend-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.chart-legend .legend-swatch { margin-right: 0; }
+.chart-tooltip { position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; min-width: 150px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgba(16, 24, 40, 0.14); padding: 8px 10px; font-size: 0.8rem; z-index: 2; }
+.chart-tooltip-time { white-space: nowrap; color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.chart-tooltip-row { display: flex; align-items: center; gap: 8px; line-height: 1.6; }
+.chart-tooltip-row strong { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+.chart-tooltip-total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; padding-left: 20px; }
+.line-key { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+
+.segment-bar { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; }
+.segment-bar span { min-width: 4px; }
+.outcome-legend { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; font-size: 0.9rem; }
+.outcome-legend li { display: flex; align-items: center; gap: 8px; }
+.outcome-legend strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+.outcome-legend .small { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.outcome-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 0.7rem; font-weight: 700; flex: none; }
+.outcome-legend li:nth-child(3) .outcome-icon { color: #0b0b0b; }
+
+.table-scroll { overflow-x: auto; }
+.dash-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.dash-table caption { text-align: left; padding-bottom: 6px; caption-side: top; }
+.dash-table th, .dash-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.dash-table thead th { font-weight: 600; color: var(--muted); font-size: 0.8rem; }
+.dash-table tbody th { font-weight: 500; }
+.dash-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dash-table tbody tr:last-child th, .dash-table tbody tr:last-child td { border-bottom: 0; }
+
+@media (max-width: 760px) {
+  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .outcome-legend { grid-template-columns: 1fr; }
+}

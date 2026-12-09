@@ -314,6 +314,32 @@ export const tripNotesApi = {
     ).then((d) => d.tripNotes),
 };
 
+// Live traffic per service (counted by the gateway) and AI usage (from the LLM service), for the dashboard.
+const OUTCOME_FIELDS = 'llm stub fallback failed';
+export const metricsApi = {
+  get: () =>
+    gql(
+      `query DashboardMetrics {
+        metrics {
+          generatedAt since bucketSeconds windowSeconds
+          services {
+            name label requests errors errorRate avgMs p95Ms totalRequests totalErrors totalClientErrors
+            series { t requests errors }
+          }
+          ai {
+            since model requests avgMs p95Ms
+            outcomes { ${OUTCOME_FIELDS} }
+            modelCalls { total failed rateLimited timeout other }
+            tokens { prompt completion total }
+            features { feature requests avgMs tokens outcomes { ${OUTCOME_FIELDS} } }
+            series { t requests failures tokens }
+          }
+          aiError
+        }
+      }`
+    ).then((d) => d.metrics),
+};
+
 export const adviceApi = {
   recent: (tripId, limit = 5) =>
     gql(`query Advice($tripId: ID, $limit: Int) { myAdvice(tripId: $tripId, limit: $limit) { ${ADVICE_FIELDS} } }`, {

@@ -42,6 +42,68 @@ paths:
                       - off
         "503":
           description: Database unavailable
+  /metrics:
+    get:
+      tags:
+        - Health
+      summary: AI usage since the service started (for the analytics dashboard)
+      description: |
+        Kept in memory, so the counts start again when the service restarts. Only the gateway calls it
+        (GraphQL `metrics` query); the port is private to the Docker network.
+        A request is one question (advice) or one trip-notes call; a question can make several model calls
+        while the agent searches flights. The series has one point per 10 seconds for the last 10 minutes.
+      operationId: getAiUsage
+      responses:
+        "200":
+          description: AI usage
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generatedAt: { type: string, format: date-time }
+                  since: { type: string, format: date-time }
+                  model: { type: string, example: openai/gpt-oss-20b, description: '"stub" without an API key' }
+                  bucketSeconds: { type: integer, example: 10 }
+                  requests: { type: integer }
+                  outcomes:
+                    $ref: "#/components/schemas/AiOutcomes"
+                  avgMs: { type: number, nullable: true }
+                  p95Ms: { type: number, nullable: true }
+                  modelCalls:
+                    type: object
+                    properties:
+                      total: { type: integer }
+                      failed: { type: integer }
+                      rate_limited: { type: integer, description: Failed with 429 }
+                      timeout: { type: integer }
+                      other: { type: integer }
+                  tokens:
+                    type: object
+                    properties:
+                      prompt: { type: integer }
+                      completion: { type: integer }
+                      total: { type: integer }
+                  features:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        feature: { type: string, enum: [advice, trip-notes] }
+                        requests: { type: integer }
+                        outcomes:
+                          $ref: "#/components/schemas/AiOutcomes"
+                        avgMs: { type: number, nullable: true }
+                        tokens: { type: integer }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        t: { type: string, format: date-time }
+                        requests: { type: integer }
+                        failures: { type: integer, description: failed or fallback }
+                        tokens: { type: integer }
   /api/advice:
     get:
       tags:
@@ -314,6 +376,14 @@ paths:
                 $ref: "#/components/schemas/Error"
 components:
   schemas:
+    AiOutcomes:
+      description: How requests were answered
+      type: object
+      properties:
+        llm: { type: integer, description: Answered by the model }
+        stub: { type: integer, description: Mock answer (no GROQ_API_KEY) }
+        fallback: { type: integer, description: Rule-based answer after the model failed or answered badly }
+        failed: { type: integer, description: No answer (502) }
     Advice:
       type: object
       required:

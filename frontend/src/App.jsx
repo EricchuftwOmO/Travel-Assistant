@@ -5,6 +5,7 @@ import FlightSearchPage from './pages/FlightSearchPage';
 import MyTripsPage from './pages/MyTripsPage';
 import TripDetailsPage from './pages/TripDetailsPage';
 import ProfilePage from './pages/ProfilePage';
+import DashboardPage from './pages/DashboardPage';
 import ChatWidget from './components/ChatWidget';
 
 function RequireLogin({ children }) {
@@ -27,6 +28,7 @@ function Header() {
           <nav className="nav">
             <NavLink to="/flights">Flight Search</NavLink>
             <NavLink to="/trips">My Trips</NavLink>
+            <NavLink to="/dashboard">Dashboard</NavLink>
           </nav>
         )}
         {user && (
@@ -57,6 +59,7 @@ export default function App() {
           <Route path="/trips" element={<RequireLogin><MyTripsPage /></RequireLogin>} />
           <Route path="/trips/:tripId" element={<RequireLogin><TripDetailsPage /></RequireLogin>} />
           <Route path="/profile" element={<RequireLogin><ProfilePage /></RequireLogin>} />
+          <Route path="/dashboard" element={<RequireLogin><DashboardPage /></RequireLogin>} />
           <Route path="*" element={<Navigate to="/trips" replace />} />
         </Routes>
       </main>

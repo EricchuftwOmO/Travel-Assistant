@@ -36,7 +36,8 @@ async function upstream(ctx, serviceName, { method = 'GET', path, query = {}, bo
 
     let res;
     try {
-        res = await fetch(url, init);
+        const metrics = ctx.config.metrics;
+        res = metrics ? await metrics.timed(serviceName, () => fetch(url, init)) : await fetch(url, init);
     } catch (err) {
         if (err.name === 'TimeoutError') {
             throw fail(`${serviceName} service did not respond within ${service.timeoutMs} ms`, 'UPSTREAM_TIMEOUT');

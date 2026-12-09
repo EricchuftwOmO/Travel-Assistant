@@ -4,6 +4,7 @@ const Groq = require('groq-sdk');
 const { HttpError } = require('./errors');
 const { pickJoke } = require('./jokes');
 const { runAgent } = require('./agent');
+const { aiMetrics } = require('./metrics');
 
 const MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 30000;
@@ -14,7 +15,7 @@ const FLIGHT_SERVICE_URL = process.env.FLIGHT_SERVICE_URL || 'http://localhost:3
 const groqCompletion = () => {
     const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: TIMEOUT_MS, maxRetries: 0 });
     return async ({ messages, tools, tool_choice }) => {
-        const completion = await groq.chat.completions.create({
+        const completion = await aiMetrics.modelCall('advice', () => groq.chat.completions.create({
             model: MODEL,
             temperature: 0.4,
             // The model reasons before it answers or calls a tool, so it needs room for both.
@@ -22,15 +23,19 @@ const groqCompletion = () => {
             messages,
             tools,
             tool_choice,
-        });
+        }));
         return completion.choices?.[0]?.message || {};
     };
 };
 
 // complete: optional model call for tests (defaults to Groq).
 async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
+    const started = performance.now();
+    const done = (outcome) => aiMetrics.recordRequest('advice', outcome, performance.now() - started);
+
     // Stub mode: no model to ask, so answer with a travel joke (labelled "stub" for clients).
     if (!process.env.GROQ_API_KEY && !complete) {
+        done('stub');
         return {
             content: pickJoke(),
             model: 'stub',
@@ -47,6 +52,7 @@ async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
             fetchImpl,
         });
         if (!content) throw new Error('empty reply');
+        done('llm');
         return {
             content,
             model: MODEL,
@@ -56,6 +62,7 @@ async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
             flights: flights.length ? JSON.stringify(flights) : null,
         };
     } catch (err) {
+        done('failed');
         console.error(`[llm] request failed: ${err.message}`);
         throw new HttpError(502, 'LLM_UNAVAILABLE', 'The language model did not give an answer. Try again, or send your own "content".');
     }
