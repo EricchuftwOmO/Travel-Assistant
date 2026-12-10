@@ -380,6 +380,7 @@ label.split-name { cursor: pointer; }
     --chart-grid: #2a343d; --chart-axis: #475260; --chart-hover: rgba(255, 255, 255, 0.05);
   }
 }
+.forbidden { max-width: 520px; margin: 48px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .dash-body { display: flex; flex-direction: column; gap: 20px; transition: opacity 0.2s; }
 .dash-stale { opacity: 0.6; }
 .live-line { display: flex; align-items: center; gap: 8px; margin-top: 4px; }

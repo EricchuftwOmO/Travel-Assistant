@@ -3017,6 +3017,10 @@ components:
           type: string
           format: email
         createdAt:
+        role:
+          type: string
+          enum: [user, admin]
+          description: admin may see the system dashboard (GraphQL metrics). Read-only.
           type: string
           format: date-time
     AuthResponse:

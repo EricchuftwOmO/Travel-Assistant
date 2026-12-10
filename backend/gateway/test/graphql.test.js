@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createApp } = require('../src/app');
 
-const token = 'good-token'; // the stub user service accepts this one (as user 7)
+const token = 'good-token'; // the stub user service accepts this one (as user 7, a regular user)
+const adminToken = 'admin-token'; // ... and this one as user 9, an admin
 
 const servers = [];
 const seen = []; // every request a stub service received: { service, url, authorization }
@@ -75,10 +76,10 @@ function stub(name, listItem, base) {
 
 let gateway;
 
-async function gql(query, { auth = true, variables } = {}) {
+async function gql(query, { auth = true, as = token, variables } = {}) {
     const res = await fetch(`${gateway}/graphql`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(auth && { Authorization: `Bearer ${token}` }) },
+        headers: { 'Content-Type': 'application/json', ...(auth && { Authorization: `Bearer ${as}` }) },
         body: JSON.stringify({ query, variables }),
     });
     return res.json();
@@ -163,7 +164,10 @@ before(async () => {
             return true;
         };
 
-        if (pathname === '/api/auth/validate') return denied() || json(res, 200, { userId: 7 });
+        if (pathname === '/api/auth/validate') {
+            if (bearer === `Bearer ${adminToken}`) return json(res, 200, { userId: 9, role: 'admin' });
+            return denied() || json(res, 200, { userId: 7, role: 'user' });
+        }
         if (pathname === '/api/auth/login') {
             return read().then((b) => b.password === 'Password123!'
                 ? json(res, 200, { token, user: { ...USER, languageSettings: undefined, travelPreferences: undefined } })
@@ -348,7 +352,7 @@ test('loginWithGoogle passes the Google credential to the user service', async (
 });
 
 test('me is the signed-in user, or null when signed out', async () => {
-    assert.equal((await gql('{ me { name } }')).data.me.name, 'Alice Chen');
+    assert.deepEqual((await gql('{ me { name role } }')).data.me, { name: 'Alice Chen', role: 'user' });
     const signedOut = await gql('{ me { name } myTravelPreferences { budgetLevel } }', { auth: false });
     assert.equal(signedOut.errors, undefined);
     assert.deepEqual(signedOut.data, { me: null, myTravelPreferences: null });
@@ -571,9 +575,14 @@ test('advice: the user id comes from the user service, never from the client', a
     assert.equal(seen.filter((r) => r.service === 'llm').length, 0);
 });
 
-test('metrics: needs a login, counts the calls to each service and adds the AI usage from the LLM service', async () => {
+test('metrics: admins only, counts the calls to each service and adds the AI usage from the LLM service', async () => {
     const anon = await gql('{ metrics { since } }', { auth: false });
     assert.equal(anon.errors[0].extensions.code, 'UNAUTHENTICATED');
+    const regular = await gql('{ metrics { since } }');
+    assert.equal(regular.errors[0].extensions.code, 'FORBIDDEN');
+    assert.equal(regular.errors[0].extensions.status, 403);
+    assert.equal(regular.errors[0].message, 'Only admins can see the system dashboard');
+    assert.equal(regular.data, null);
 
     // The earlier tests went through the gateway, so the flight service has traffic, including 404s
     const { data, errors } = await gql(`{ metrics {
@@ -581,7 +590,7 @@ test('metrics: needs a login, counts the calls to each service and adds the AI u
         services { name label requests errors errorRate totalClientErrors series { requests } }
         ai { model requests outcomes { llm fallback } modelCalls { total rateLimited } tokens { total } features { feature tokens } }
         aiError
-    } }`);
+    } }`, { as: adminToken });
     assert.equal(errors, undefined);
     const m = data.metrics;
     assert.equal(m.bucketSeconds, 10);

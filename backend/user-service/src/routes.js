@@ -21,9 +21,10 @@ router.post('/auth/google', async (req, res) => {
   res.status(200).json(await accounts.googleLogin(req.body));
 });
 
-// Is this token good? Used by the gateway. Light: no profile lookups.
+// Is this token good, and whose is it? Used by the gateway. Light: no profile lookups.
+// The role is read from the database on every check, so a changed role counts at once.
 router.get('/auth/validate', requireUser, (req, res) => {
-  res.status(200).json({ userId: req.user.id });
+  res.status(200).json({ userId: req.user.id, role: req.user.role });
 });
 
 // ---------- Users: always "me" (the account comes from the token) ----------
