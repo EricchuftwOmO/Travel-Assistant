@@ -54,6 +54,8 @@ const NEARBY = { googlePlaceId: 'ChIJabc', name: 'Ichiran', address: '1 Chome', 
 const LOCATED = { name: 'Tokyo', lat: 35.68, lng: 139.69, viewport: { north: 36, east: 140, south: 35, west: 139 } };
 const ADVICE = { id: 1, user_id: '7', trip_id: 1, topic: 'packing', prompt: 'What to pack?', content: 'Layers.',
     model: 'sample', source: 'user', created_at: '2026-11-06T18:00:00.000Z' };
+const CHECK_ITEM = { id: 5, tripId: 1, category: 'entry', priority: 'high', title: 'Check the entry rules', detail: 'No visa for 90 days.',
+    day: null, done: false, createdAt: '2026-12-10T00:00:00.000Z' };
 const TRIP = { id: 1, ownerId: 7, title: 'Japan Trip', destination: 'Tokyo', startDate: '2027-01-28', endDate: '2027-02-03',
     createdAt: '2026-11-06T18:00:00.000Z' };
 
@@ -142,6 +144,9 @@ before(async () => {
             return json(res, 200, { ...DAY, items: [{ ...ITEM, id: 8, position: 1 }, { ...ITEM, id: 9, position: 2 }] });
         }
         if (route === 'DELETE /api/trips/1/itineraries/1/items/9') return (res.writeHead(204), res.end());
+        if (route === 'GET /api/trips/1/checklist') return json(res, 200, [CHECK_ITEM]);
+        if (route === 'PATCH /api/trips/1/checklist/5') return json(res, 200, { ...CHECK_ITEM, done: body.done });
+        if (route === 'DELETE /api/trips/1/checklist/5') return (res.writeHead(204), res.end());
         if (pathname === '/api/places') return json(res, 200, [ITEM.place]);
         if (pathname === '/api/places/config') return json(res, 200, { googlePlaces: true });
         if (pathname === '/api/places/nearby') return json(res, 200, [NEARBY]);
@@ -156,9 +161,15 @@ before(async () => {
         const { pathname } = new URL(req.url, 'http://x');
         if (req.method === 'GET' && pathname === '/api/advice') return json(res, 200, { count: 1, total: 1, data: [ADVICE] });
         if (req.method === 'GET' && pathname === '/metrics') return json(res, 200, AI_USAGE);
+        if (req.method === 'POST' && pathname === '/api/advice/trip-notes/4/checklist') {
+            return json(res, 201, { notes_id: 4, trip_id: 1, added: 1, skipped: 0, items: [CHECK_ITEM] });
+        }
+        if (req.method === 'POST' && pathname.startsWith('/api/advice/trip-notes/')) {
+            return json(res, 404, { error: { code: 'NOT_FOUND', message: 'Notes 9 not found' } });
+        }
         if (req.method === 'POST' && pathname === '/api/advice/trip-notes') {
             if (body.trip_id !== 1) return json(res, 404, { error: { code: 'NOT_FOUND', message: `Trip ${body.trip_id} not found` } });
-            return json(res, 200, { trip_id: 1, destination: 'Tokyo', start_date: '2027-01-28', end_date: '2027-02-03', source: 'stub', model: 'stub',
+            return json(res, 200, { id: 4, trip_id: 1, destination: 'Tokyo', start_date: '2027-01-28', end_date: '2027-02-03', source: 'stub', model: 'stub',
                 generated_at: '2026-11-21T00:00:00.000Z', notes: [{ category: 'itinerary', priority: 'high', title: 'Too early', detail: 'Move it.', day: 1, item_id: 9 }] });
         }
         if (req.method === 'POST' && pathname === '/api/advice') {
@@ -658,6 +669,49 @@ test('advice: the user id comes from the user service, never from the client', a
         assert.equal(anon.errors[0].extensions.code, 'UNAUTHENTICATED', query);
     }
     assert.equal(seen.filter((r) => r.service === 'llm').length, 0);
+});
+
+test('pre-trip notes chain, last step: saveTripNotesToChecklist asks the LLM service, as the caller, to hand the notes over', async () => {
+    const notes = await gql('{ tripNotes(tripId: 1) { id tripId } }');
+    assert.equal(notes.errors, undefined);
+    assert.deepEqual(notes.data.tripNotes, { id: '4', tripId: '1' });
+
+    seen.length = 0;
+    const saved = await gql('mutation { saveTripNotesToChecklist(notesId: 4) { added skipped items { id title priority done day } } }');
+    assert.equal(saved.errors, undefined);
+    assert.deepEqual(saved.data.saveTripNotesToChecklist, {
+        added: 1, skipped: 0, items: [{ id: '5', title: 'Check the entry rules', priority: 'high', done: false, day: null }],
+    });
+    const [call] = seen.filter((r) => r.service === 'llm');
+    assert.equal(call.method, 'POST');
+    assert.equal(call.url, '/api/advice/trip-notes/4/checklist');
+    assert.equal(call.userId, '7');
+    assert.equal(seen.filter((r) => r.service === 'trip').length, 0, 'the gateway does not write the checklist itself');
+
+    const missing = await gql('mutation { saveTripNotesToChecklist(notesId: 9) { added } }');
+    assert.equal(missing.errors[0].extensions.code, 'NOT_FOUND');
+    const anon = await gql('mutation { saveTripNotesToChecklist(notesId: 4) { added } }', { auth: false });
+    assert.equal(anon.errors[0].extensions.code, 'UNAUTHENTICATED');
+});
+
+test('checklist: read on the trip, ticked and removed through the Trip Service as the caller', async () => {
+    seen.length = 0;
+    const { data, errors } = await gql('{ trip(id: 1) { checklist { id category priority title detail day done createdAt } } }');
+    assert.equal(errors, undefined);
+    const { tripId, ...asked } = CHECK_ITEM; // tripId was not asked for
+    assert.deepEqual(data.trip.checklist, [{ ...asked, id: '5' }]);
+
+    const ticked = await gql('mutation { setChecklistItemDone(tripId: 1, itemId: 5, done: true) { id done } }');
+    assert.deepEqual(ticked.data.setChecklistItemDone, { id: '5', done: true });
+    const removed = await gql('mutation { removeChecklistItem(tripId: 1, itemId: 5) }');
+    assert.equal(removed.data.removeChecklistItem, true);
+
+    const calls = tripCalls().filter((r) => r.url.includes('/checklist'));
+    assert.deepEqual(calls.map((r) => `${r.method} ${r.url}`), [
+        'GET /api/trips/1/checklist', 'PATCH /api/trips/1/checklist/5', 'DELETE /api/trips/1/checklist/5',
+    ]);
+    assert.deepEqual(calls[1].body, { done: true });
+    assert.ok(calls.every((r) => r.userId === '7'));
 });
 
 test('metrics: admins only, counts the calls to each service and adds the AI usage from the LLM service', async () => {

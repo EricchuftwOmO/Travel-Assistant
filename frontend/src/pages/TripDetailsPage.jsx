@@ -7,6 +7,7 @@ import Modal from '../components/Modal';
 import TripForm from '../components/TripForm';
 import PlaceMapPicker, { MAPS_API_KEY } from '../components/PlaceMapPicker';
 import TripNotesCard from '../components/TripNotesCard';
+import ChecklistCard from '../components/ChecklistCard';
 import ExpensesTab, { ExpensesSummaryCard } from '../components/ExpensesTab';
 import ShareTripDialog from '../components/ShareTripDialog';
 
@@ -197,6 +198,8 @@ function OverviewTab({ trip, onChanged, onOpenDay }) {
       </section>
 
       <TripNotesCard trip={trip} onOpenDay={onOpenDay} />
+
+      <ChecklistCard trip={trip} onOpenDay={onOpenDay} />
 
       <ExpensesSummaryCard trip={trip} onOpen={() => onOpenDay('expenses')} />
     </div>

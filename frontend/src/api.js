@@ -306,18 +306,51 @@ export const TRIP_CHANGED = 'trip-changed';
 export const notifyTripChanged = (tripId) =>
   window.dispatchEvent(new CustomEvent(TRIP_CHANGED, { detail: { tripId: String(tripId) } }));
 
-// Pre-trip notes (a fixed AI chain in the LLM service). Read-only: nothing is saved.
+// Pre-trip notes (a fixed AI chain in the LLM service). get() changes nothing; the LLM service keeps the checked
+// notes under their id. saveToChecklist(id) is the chain's last step, run only after the user confirms: the LLM
+// service hands those stored notes to the Trip Service, which keeps them as the trip's checklist.
+export const CHECKLIST_CHANGED = 'checklist-changed';
+const CHECKLIST_FIELDS = 'id tripId category priority title detail day done createdAt';
 export const tripNotesApi = {
   get: (tripId) =>
     gql(
       `query TripNotes($tripId: ID!) {
         tripNotes(tripId: $tripId) {
-          tripId destination source generatedAt
+          id tripId destination source generatedAt
           notes { category priority title detail day itemId }
         }
       }`,
       { tripId }
     ).then((d) => d.tripNotes),
+  saveToChecklist: (notesId) =>
+    gql(
+      `mutation SaveNotes($notesId: ID!) {
+        saveTripNotesToChecklist(notesId: $notesId) { added skipped items { ${CHECKLIST_FIELDS} } }
+      }`,
+      { notesId }
+    ).then((d) => d.saveTripNotesToChecklist),
+};
+
+// The trip's pre-trip checklist (Trip Service). Tells the checklist card when another part of the page changed it.
+export const notifyChecklistChanged = (tripId, items) =>
+  window.dispatchEvent(new CustomEvent(CHECKLIST_CHANGED, { detail: { tripId: String(tripId), items } }));
+export const checklistApi = {
+  list: (tripId) =>
+    gql(`query Checklist($id: ID!) { trip(id: $id) { checklist { ${CHECKLIST_FIELDS} } } }`, { id: tripId }).then(
+      (d) => d.trip?.checklist ?? []
+    ),
+  setDone: (tripId, itemId, done) =>
+    gql(
+      `mutation SetDone($tripId: ID!, $itemId: ID!, $done: Boolean!) {
+        setChecklistItemDone(tripId: $tripId, itemId: $itemId, done: $done) { ${CHECKLIST_FIELDS} }
+      }`,
+      { tripId, itemId, done }
+    ).then((d) => d.setChecklistItemDone),
+  remove: (tripId, itemId) =>
+    gql(
+      `mutation RemoveChecklistItem($tripId: ID!, $itemId: ID!) { removeChecklistItem(tripId: $tripId, itemId: $itemId) }`,
+      { tripId, itemId }
+    ),
 };
 
 // Live traffic per service (counted by the gateway) and AI usage (from the LLM service), for the dashboard.

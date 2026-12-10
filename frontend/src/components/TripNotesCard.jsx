@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { tripNotesApi } from '../api';
+import { notifyChecklistChanged, tripNotesApi } from '../api';
 import ErrorMessage from './ErrorMessage';
 
 const CATEGORY = {
@@ -17,15 +17,19 @@ const CATEGORY = {
 // Notes already fetched, kept while the app is open so switching tabs does not ask again.
 const fetched = new Map();
 
-// "Before you go": pre-trip notes from the LLM service's fixed chain (read-only, nothing is saved).
+// "Before you go": pre-trip notes from the LLM service's fixed chain. Reading them changes nothing. Saving them
+// to the trip's checklist is the chain's last step, so it waits for the user to confirm (human in the loop).
 export default function TripNotesCard({ trip, onOpenDay }) {
   const [result, setResult] = useState(() => fetched.get(trip.id) || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  // idle -> confirming -> saving -> saved { added, skipped }; Cancel goes back to idle.
+  const [save, setSave] = useState({ state: 'idle' });
 
   const load = async () => {
     setLoading(true);
     setError(null);
+    setSave({ state: 'idle' });
     try {
       const notes = await tripNotesApi.get(trip.id);
       fetched.set(trip.id, notes);
@@ -34,6 +38,17 @@ export default function TripNotesCard({ trip, onOpenDay }) {
       setError(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const saveToChecklist = async () => {
+    setSave({ state: 'saving' });
+    try {
+      const { added, skipped, items } = await tripNotesApi.saveToChecklist(result.id);
+      setSave({ state: 'saved', added, skipped });
+      notifyChecklistChanged(trip.id, items);
+    } catch (err) {
+      setSave({ state: 'confirming', error: err });
     }
   };
 
@@ -85,6 +100,40 @@ export default function TripNotesCard({ trip, onOpenDay }) {
               );
             })}
           </ul>
+          {result.id && (
+            <div className="notes-save">
+              {save.state === 'idle' && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSave({ state: 'confirming' })}>
+                  📋 Save to checklist
+                </button>
+              )}
+              {(save.state === 'confirming' || save.state === 'saving') && (
+                <div className="chat-action" role="group" aria-label="Confirm saving the notes">
+                  <div className="chat-action-title">Save these notes to the trip's checklist?</div>
+                  <p className="chat-action-what">
+                    {result.notes.length} notes become items you can tick off
+                    {trip.role === 'member' ? ' (everyone on the trip sees them)' : ''}. Notes already on the checklist are
+                    skipped.
+                  </p>
+                  {save.error && <p className="chat-action-error">{save.error.message || 'The notes could not be saved.'}</p>}
+                  <div className="chat-action-buttons">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSave({ state: 'idle' })} disabled={save.state === 'saving'}>
+                      Cancel
+                    </button>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={saveToChecklist} disabled={save.state === 'saving'}>
+                      {save.state === 'saving' ? 'Saving…' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {save.state === 'saved' && (
+                <p className="muted small">
+                  ✓ {save.added ? `Added ${save.added} to the checklist` : 'The checklist already had these notes'}
+                  {save.added && save.skipped ? ` (${save.skipped} already there)` : ''}.
+                </p>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>

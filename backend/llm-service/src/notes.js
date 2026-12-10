@@ -6,9 +6,15 @@
 //   5. the code validates that JSON with a zod schema (schemas.js) and against the trip (days and item ids must exist);
 //      if nothing usable is left or most notes fail, it asks the model ONCE more with the problems listed,
 //      then keeps its own findings
+//   6. the validated notes are stored here (trip_notes, notesStore.js) and returned with their id
 // In mock mode (AI_MOCK=true, or no key), or when the model fails or answers badly, the notes come from rules over the
 // same data (source "stub").
-// Nothing is written anywhere: the notes are only shown.
+//
+// POST /api/advice/trip-notes/:id/checklist: the chain's last step, run when the traveler confirms in the app
+// ("Save as checklist"). It changes data, so it waits for that confirmation (human in the loop):
+//   7. trip-service  POST /api/trips/:id/checklist   the stored, validated notes become the trip's checklist
+// Only notes this service stored are sent (by id, for the user who asked for them), so the Trip Service gets exactly
+// what the code checked, never notes edited in the browser.
 
 const express = require('express');
 const Groq = require('groq-sdk');
@@ -30,6 +36,9 @@ const positiveInt = (v) => {
 };
 
 // ---------- Steps 1 and 2: the services ----------
+
+// Logs one step of the chain: the service or step, its status and how long it took.
+const logStep = (tripId, step, status, ms) => console.log(`[notes] trip ${tripId}: ${step} -> ${status} in ${Math.round(ms)} ms`);
 
 async function getJson(fetchImpl, url, headers, label) {
     let res;
@@ -275,9 +284,35 @@ async function askModel(facts, complete, log = console) {
 
 // ---------- The route ----------
 
+// The Trip Service's checklist answer, or an error: 404 when the trip is gone or no longer the caller's,
+// 502 when the service is down or refuses the notes.
+async function sendChecklist({ fetchImpl, tripServiceUrl, userId, tripId, items }) {
+    let res;
+    try {
+        res = await fetchImpl(new URL(`/api/trips/${tripId}/checklist`, tripServiceUrl), {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-User-Id': String(userId) },
+            body: JSON.stringify({ items }),
+            signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+    } catch {
+        throw new HttpError(502, 'SERVICE_UNAVAILABLE', 'The Trip service is unavailable');
+    }
+    const body = await res.json().catch(() => null);
+    if (res.status === 404) throw notFound(`Trip ${tripId} not found`);
+    if (!res.ok) {
+        console.error(`[notes] trip ${tripId}: the Trip service refused the checklist (${res.status}): ${JSON.stringify(body?.error ?? body)}`);
+        throw new HttpError(502, 'SERVICE_UNAVAILABLE', `The Trip service answered ${res.status}`);
+    }
+    return body;
+}
+
+// store: where validated notes are kept for the checklist step (notesStore.js). Without one, the notes come back
+// with id null and the checklist step answers 503.
 function notesRouter({
     fetchImpl = fetch,
     complete,
+    store = null,
     userServiceUrl = process.env.USER_SERVICE_URL || 'http://localhost:3009',
     tripServiceUrl = process.env.TRIP_SERVICE_URL || 'http://localhost:3001',
 } = {}) {
@@ -296,16 +331,25 @@ function notesRouter({
             readTraveler({ fetchImpl, userServiceUrl, authorization: req.get('Authorization') }),
             readTrip({ fetchImpl, tripServiceUrl, userId, tripId }),
         ]);
+        logStep(tripId, `user-service + trip-service (${traveler ? 'profile' : 'no profile'})`, data ? 'ok' : 'not found', performance.now() - started);
         if (!data) throw notFound(`Trip ${tripId} not found`);
 
         const facts = buildFacts(data, traveler);                         // step 3
         const model = complete || (isMockMode() ? null : groqJson());
+        const modelStarted = performance.now();
         const modelNotes = model ? await askModel(facts, model) : null;   // steps 4 and 5
         const notes = modelNotes ? mergeNotes(modelNotes, facts) : ruleNotes(facts);
         // No model: the mock (stub). A model that failed or answered badly: the rule-based fallback.
-        aiMetrics.recordRequest('trip-notes', modelNotes ? 'llm' : model ? 'fallback' : 'stub', performance.now() - started);
+        const outcome = modelNotes ? 'llm' : model ? 'fallback' : 'stub';
+        logStep(tripId, 'model + validation', `${outcome}, ${notes.length} notes`, performance.now() - modelStarted);
+        aiMetrics.recordRequest('trip-notes', outcome, performance.now() - started);
+
+        // Step 6: keep the validated notes for the checklist step.
+        const source = modelNotes ? 'llm' : 'stub';
+        const id = store ? await store.save({ userId, tripId: data.trip.id, notes, source }) : null;
 
         res.json({
+            id,
             trip_id: data.trip.id,
             destination: data.trip.destination,
             start_date: data.trip.startDate,
@@ -315,6 +359,27 @@ function notesRouter({
             model: modelNotes ? MODEL : 'stub',
             generated_at: new Date().toISOString(),
         });
+    });
+
+    // Step 7, after the traveler confirms: the stored notes go to the Trip Service as the trip's checklist.
+    // Saving the same notes again adds nothing (the Trip Service skips titles the trip already has).
+    router.post('/trip-notes/:id/checklist', async (req, res) => {
+        const started = performance.now();
+        const userId = positiveInt(req.get('X-User-Id'));
+        if (!userId) throw new HttpError(401, 'UNAUTHORIZED', 'A signed-in user is required (X-User-Id comes from the API gateway)');
+        if (!store) throw new HttpError(503, 'SERVICE_UNAVAILABLE', 'Saving notes is not available on this server');
+        const id = positiveInt(req.params.id);
+        if (!id) throw badRequest("Path parameter 'id' must be a positive integer");
+
+        const saved = await store.find(id, userId);
+        if (!saved) throw notFound(`Notes ${id} not found`);
+        const items = saved.notes.map(({ category, priority, title, detail, day }) => ({ category, priority, title, detail, day: day ?? null }));
+
+        const result = await sendChecklist({ fetchImpl, tripServiceUrl, userId, tripId: saved.trip_id, items });
+        await store.markSaved(id);
+        logStep(saved.trip_id, `trip-service POST checklist (notes ${id})`, `201, added ${result.added}, skipped ${result.skipped}`, performance.now() - started);
+
+        res.status(201).json({ notes_id: id, trip_id: saved.trip_id, added: result.added, skipped: result.skipped, items: result.items });
     });
 
     return router;

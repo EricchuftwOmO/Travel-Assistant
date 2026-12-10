@@ -97,6 +97,45 @@ const validateFlightId = (req) => {
 };
 
 const validateTripId = (req) => readIdParam(req, 'tripId');
+const validateChecklistItemId = (req) => readIdParam(req, 'itemId');
+
+// Checklist items, as the LLM service's pre-trip notes chain sends them: { items: [{ category, priority,
+// title, detail, day }] }. The categories and priorities are the notes' own.
+const CHECKLIST_CATEGORIES = ['entry', 'culture', 'weather', 'money', 'transport', 'electricity', 'health', 'safety', 'itinerary'];
+const CHECKLIST_PRIORITIES = ['high', 'medium', 'low'];
+const MAX_CHECKLIST_ITEMS = 30;
+const validateChecklistItems = (req) => {
+  const body = bodyOf(req);
+  const { items } = body;
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_CHECKLIST_ITEMS) {
+    fail([`items must be a list of 1 to ${MAX_CHECKLIST_ITEMS} checklist items`]);
+  }
+  const errors = [];
+  const clean = items.map((item, index) => {
+    const problems = [];
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      errors.push(`items[${index}] must be an object`);
+      return null;
+    }
+    const title = readText(item, 'title', 80, problems);
+    const detail = readText(item, 'detail', 400, problems);
+    if (!CHECKLIST_CATEGORIES.includes(item.category)) problems.push(`category must be one of: ${CHECKLIST_CATEGORIES.join(', ')}`);
+    if (!CHECKLIST_PRIORITIES.includes(item.priority)) problems.push(`priority must be one of: ${CHECKLIST_PRIORITIES.join(', ')}`);
+    const day = item.day ?? null;
+    if (day !== null && !(Number.isInteger(day) && day >= 1 && day <= MAX_TRIP_DAYS)) problems.push(`day must be a day of the trip (1 to ${MAX_TRIP_DAYS}) or null`);
+    errors.push(...problems.map((problem) => `items[${index}].${problem}`));
+    return { category: item.category, priority: item.priority, title, detail, day };
+  });
+  if (errors.length) fail(errors);
+  return clean;
+};
+
+// PATCH body for one checklist item: { done }.
+const validateChecklistUpdate = (req) => {
+  const body = bodyOf(req);
+  if (typeof body.done !== 'boolean') fail(['done is required and must be true or false']);
+  return { done: body.done };
+};
 
 // ?tripIds=1,2,3 for the batch reads that the gateway's DataLoader makes (repeats are dropped).
 const MAX_BATCH_TRIPS = 100;
@@ -376,6 +415,9 @@ module.exports = {
   validateTripFlightId,
   validateTripId,
   validateTripIds,
+  validateChecklistItemId,
+  validateChecklistItems,
+  validateChecklistUpdate,
   validateIncludeItems,
   validateDayNumber,
   validateItemId,

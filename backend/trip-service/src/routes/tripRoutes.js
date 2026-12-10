@@ -5,6 +5,7 @@ const { listDaysForTrips } = require('../controllers/itineraryController');
 const requireAuth = require('../middleware/requireAuth');
 const itineraryRoutes = require('./itineraryRoutes');
 const expenseRoutes = require('./expenseRoutes');
+const checklistRoutes = require('./checklistRoutes');
 
 const router = express.Router();
 
@@ -24,6 +25,7 @@ router.post('/:tripId/flights', tripFlights.addFlight);
 router.delete('/:tripId/flights/:tripFlightId', tripFlights.removeFlight);
 
 router.use('/:tripId/itineraries', itineraryRoutes);
+router.use('/:tripId/checklist', checklistRoutes);
 router.use('/:tripId', expenseRoutes);
 
 module.exports = router;

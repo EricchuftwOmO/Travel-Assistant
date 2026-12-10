@@ -1476,6 +1476,131 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
       security:
         - bearerAuth: []
+  /api/trips/{tripId}/checklist:
+    parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Checklist]
+      summary: List the trip's pre-trip checklist
+      operationId: listChecklist
+      description: The owner and members of the trip. Open items first, then the most important, then in the order they were saved.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The checklist (empty when nothing has been saved)
+          headers:
+            X-Total-Count:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChecklistItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The trip does not exist or is not the caller's (owner or member)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Checklist]
+      summary: Add notes to the trip's checklist
+      operationId: addChecklistItems
+      description: >-
+        The last step of the LLM service's pre-trip notes chain: after the traveler confirms in the app, the LLM
+        service sends the notes it validated, as the caller. The items are validated again here. A title the trip
+        already has (any case) is skipped, so sending the same notes twice adds nothing. The owner and members.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChecklistItemsRequest'
+      responses:
+        '201':
+          description: How many items were added and skipped, and the whole checklist as it is now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecklistSaveResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The trip does not exist or is not the caller's (owner or member)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/trips/{tripId}/checklist/{itemId}:
+    parameters:
+      - name: tripId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+      - name: itemId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    patch:
+      tags: [Checklist]
+      summary: Tick or untick a checklist item
+      operationId: updateChecklistItem
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [done]
+              properties:
+                done: { type: boolean, example: true }
+      responses:
+        '200':
+          description: The item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecklistItem'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The trip or the item does not exist, or the trip is not the caller's
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Checklist]
+      summary: Remove a checklist item
+      operationId: removeChecklistItem
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The trip or the item does not exist, or the trip is not the caller's
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/places:
     get:
       tags:
@@ -2863,7 +2988,7 @@ paths:
         for notes as JSON. The code validates that JSON with a zod schema and against the trip (days and item ids
         must exist). If nothing usable is left, or more notes were dropped than kept, it asks the model once more
         with the problems listed and uses the reply with more valid notes. It always keeps its own findings. In mock mode (AI_MOCK=true, or no GROQ_API_KEY), when the model call fails, or when
-        the second reply is invalid too, the notes come from rules over the same data (source "stub"). Nothing is saved. The gateway checks the token and sends
+        the second reply is invalid too, the notes come from rules over the same data (source "stub"). The checked notes are stored in llm_db and returned with their id; nothing on the trip changes until the checklist step below. The gateway checks the token and sends
         X-User-Id with the caller''s Authorization header.'
       security:
         - bearerAuth: []
@@ -2909,6 +3034,64 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/advice/trip-notes/{id}/checklist:
+    post:
+      tags:
+        - Advice
+      summary: Save stored pre-trip notes as the trip's checklist (last step of the fixed chain)
+      operationId: saveTripNotesToChecklist
+      description: 'Run after the traveler confirms in the app (human in the loop). The LLM service loads the notes it
+        stored under this id (only the caller''s) and sends them to the Trip service (POST /api/trips/:tripId/checklist,
+        as the caller), which validates them again and keeps them as the trip''s checklist. Only notes this service
+        validated are sent; the browser sends just the id. Titles the checklist already has are skipped, so saving
+        twice adds nothing. The gateway checks the token and sends X-User-Id.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: What was added and skipped, and the whole checklist
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notes_id: { type: integer, example: 1 }
+                  trip_id: { type: integer, example: 7 }
+                  added: { type: integer, example: 7 }
+                  skipped: { type: integer, example: 4 }
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChecklistItem"
+        "400":
+          description: The id is not a positive integer (BAD_REQUEST)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: No signed-in user (UNAUTHORIZED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: No notes with this id for the caller, or the trip is gone or no longer the caller's (NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: The Trip service is unavailable or refused the notes (SERVICE_UNAVAILABLE); the notes stay unsaved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     ExpenseCategory:
@@ -4229,6 +4412,11 @@ components:
     TripNotes:
       type: object
       properties:
+        id:
+          type: integer
+          nullable: true
+          description: The stored notes, for POST /api/advice/trip-notes/{id}/checklist (null if the server could not keep them)
+          example: 1
         trip_id:
           type: integer
           example: 7
@@ -4259,6 +4447,53 @@ components:
           type: string
           format: date-time
 
+    ChecklistItem:
+      type: object
+      properties:
+        id: { type: integer, example: 5 }
+        tripId: { type: integer, example: 1 }
+        category:
+          type: string
+          enum: [entry, culture, weather, money, transport, electricity, health, safety, itinerary]
+          example: entry
+        priority: { type: string, enum: [high, medium, low], example: high }
+        title: { type: string, maxLength: 80, example: Check your passport and entry rules }
+        detail: { type: string, maxLength: 400, example: Make sure your passport is valid for the whole stay. }
+        day: { type: integer, nullable: true, description: The trip day the item is about, example: null }
+        done: { type: boolean, example: false }
+        createdAt: { type: string, format: date-time }
+    ChecklistSaveResult:
+      type: object
+      properties:
+        added: { type: integer, description: Items added, example: 7 }
+        skipped: { type: integer, description: Items whose title the checklist already had, example: 4 }
+        items:
+          type: array
+          description: The whole checklist after saving
+          items:
+            $ref: '#/components/schemas/ChecklistItem'
+    ChecklistItemsRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            type: object
+            required: [category, priority, title, detail]
+            properties:
+              category:
+                type: string
+                enum: [entry, culture, weather, money, transport, electricity, health, safety, itinerary]
+              priority: { type: string, enum: [high, medium, low] }
+              title: { type: string, maxLength: 80 }
+              detail: { type: string, maxLength: 400 }
+              day: { type: integer, nullable: true, minimum: 1, maximum: 90 }
+      example:
+        items:
+          - { category: entry, priority: high, title: Check your passport and entry rules, detail: Make sure your passport is valid for the whole stay., day: null }
   responses:
     ValidationError:
       description: The request has invalid parameters, an invalid body, or malformed JSON
@@ -4445,6 +4680,8 @@ tags:
     description: Browse the places that can be added to an itinerary
   - name: Expenses
     description: Shared expenses of a trip, who owes whom, and how to settle up
+  - name: Checklist
+    description: The pre-trip checklist, saved from the LLM service's pre-trip notes chain
   - name: Flights
   - name: Hotels
   - name: Car rentals
