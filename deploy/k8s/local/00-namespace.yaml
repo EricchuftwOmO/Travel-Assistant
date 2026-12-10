@@ -1,0 +1,6 @@
+# Everything for the Travel Assistant lives in one namespace.
+# Local cluster: Docker Desktop Kubernetes (or minikube/kind after loading the images).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: travel-assistant

@@ -1,0 +1,68 @@
+# LLM service (the AI part): the assistant with two tools (search_flights, add_flight_to_trip) and pre-trip notes.
+# Database llm_db. Without GROQ_API_KEY (or with AI_MOCK=true) it gives realistic sample answers.
+# Internal only (ClusterIP): other services call it by this name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-service
+  namespace: travel-assistant
+  labels: { app: llm-service }
+spec:
+  type: ClusterIP
+  selector: { app: llm-service }
+  ports:
+    - port: 3008
+      targetPort: 3008
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-service
+  namespace: travel-assistant
+  labels: { app: llm-service }
+spec:
+  replicas: 1 # 1 replica: it creates and seeds its database on first start, which two copies at once could do twice
+  selector:
+    matchLabels: { app: llm-service }
+  template:
+    metadata:
+      labels: { app: llm-service }
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+      containers:
+        - name: llm-service
+          image: travel-assistant/llm-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3008
+          envFrom:
+            - configMapRef: { name: app-config }
+          env:
+            - name: PORT
+              value: "3008"
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_PASSWORD } }
+            - name: DB_NAME
+              value: llm_db
+            - name: GROQ_API_KEY
+              valueFrom: { secretKeyRef: { name: app-secrets, key: GROQ_API_KEY, optional: true } }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3008 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 3008 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 3

@@ -1,0 +1,65 @@
+# Activity service: CRUD and search. Database activity_db.
+# Internal only (ClusterIP): other services call it by this name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: activity-service
+  namespace: travel-assistant
+  labels: { app: activity-service }
+spec:
+  type: ClusterIP
+  selector: { app: activity-service }
+  ports:
+    - port: 3007
+      targetPort: 3007
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: activity-service
+  namespace: travel-assistant
+  labels: { app: activity-service }
+spec:
+  replicas: 1 # 1 replica: it creates and seeds its database on first start, which two copies at once could do twice
+  selector:
+    matchLabels: { app: activity-service }
+  template:
+    metadata:
+      labels: { app: activity-service }
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+      containers:
+        - name: activity-service
+          image: travel-assistant/activity-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3007
+          envFrom:
+            - configMapRef: { name: app-config }
+          env:
+            - name: PORT
+              value: "3007"
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_PASSWORD } }
+            - name: DB_NAME
+              value: activity_db
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3007 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 3007 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 3

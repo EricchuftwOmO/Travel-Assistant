@@ -1,0 +1,114 @@
+Travel Assistant: cloud deployment on Google Cloud (GKE Autopilot)
+===================================================================
+
+URL:      http://8.229.141.191/   (the frontend; the API is under /api and /graphql on the same address)
+Project:  project-b0d28d06-7ebc-4b0a-a66 (My First Project)
+Region:   us-west1
+Cluster:  travel-assistant (GKE Autopilot)
+Images:   us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/<service>:1.0 (Artifact Registry)
+Status:   deployed 2026-12-09 (end-to-end tests pass against the URL); paused 2026-12-09: scaled to 0 Pods, see "Pausing and resuming"
+
+What runs there
+---------------
+The whole system, from the manifests in deploy/k8s/cloud (the same as deploy/k8s/local except for the image
+registry, the Service types and an autoscaler):
+  - frontend: the only public entry point, a LoadBalancer Service on port 80. Its nginx forwards /api/ and
+    /graphql to the gateway, so the browser talks to one address.
+  - gateway: internal (ClusterIP), 2 replicas, HorizontalPodAutoscaler 2 to 4 at 70% CPU (hpa.yaml).
+  - user, trip, flight, hotel, car-rental, activity and llm services: internal (ClusterIP), reached by their
+    Service names (e.g. http://trip-service:3001).
+  - postgres: a StatefulSet with a 2 GiB persistent disk; redis: the search services' cache.
+  - Settings in the ConfigMap app-config; keys and passwords in the Secrets app-secrets and db-credentials,
+    created from .env by deploy/k8s/create-secrets.* (never in Git or in an image).
+Sign in with Google is off in the cloud build: Google accepts only https or localhost origins, and the load
+balancer serves plain http on an IP address. Email and password login works.
+
+Prerequisites
+-------------
+  - A Google Cloud project with billing (the free trial credit is enough).
+  - Google Cloud CLI (gcloud) with the GKE auth plugin:
+        gcloud components install gke-gcloud-auth-plugin
+  - Docker and kubectl.
+
+Steps (PowerShell; on macOS/Linux use the .sh scripts and $VAR syntax)
+------------------------------------------------------------------------
+1. Sign in and choose the project
+       gcloud auth login
+       gcloud config set project <PROJECT_ID>
+       gcloud services enable container.googleapis.com artifactregistry.googleapis.com
+
+2. Create the image registry and let Docker push to it
+       gcloud artifacts repositories create travel-assistant --repository-format=docker --location=us-west1
+       gcloud auth configure-docker us-west1-docker.pkg.dev
+
+3. Build and push the 9 images (linux/amd64)
+       powershell -File deploy\k8s\build-images.ps1 -Registry us-west1-docker.pkg.dev/<PROJECT_ID>/travel-assistant -Push
+
+4. Create the Autopilot cluster (about 5 to 10 minutes) and point kubectl at it
+       gcloud container clusters create-auto travel-assistant --region us-west1
+       gcloud container clusters get-credentials travel-assistant --region us-west1
+       kubectl config current-context        # must show gke_<PROJECT_ID>_us-west1_travel-assistant
+
+5. Give the nodes their two permissions. Autopilot nodes run as the project's default compute service account,
+   which newer projects create with no roles, so without this every image pull fails with 403 Forbidden.
+   <PROJECT_NUMBER> is shown by: gcloud projects describe <PROJECT_ID> --format="value(projectNumber)"
+       gcloud artifacts repositories add-iam-policy-binding travel-assistant --location=us-west1 ^
+         --member=serviceAccount:<PROJECT_NUMBER>-compute@developer.gserviceaccount.com --role=roles/artifactregistry.reader
+       gcloud projects add-iam-policy-binding <PROJECT_ID> --condition=None ^
+         --member=serviceAccount:<PROJECT_NUMBER>-compute@developer.gserviceaccount.com --role=roles/container.defaultNodeServiceAccount
+   The first lets the nodes read (pull) images from this one repository only; the second is Google's minimal
+   role for GKE nodes (writing logs and metrics).
+   (In PowerShell, put each command on one line, or end the lines with a backtick instead of ^.)
+
+6. Create the Secrets in the cluster from .env, then apply the manifests
+       powershell -File deploy\k8s\create-secrets.ps1
+       kubectl apply -f deploy/k8s/cloud
+       kubectl -n travel-assistant get pods -w    # Autopilot adds nodes first; all Running 1/1 in a few minutes
+
+7. Get the public address
+       kubectl -n travel-assistant get service frontend
+   Open http://<EXTERNAL-IP>/ and log in as alice@example.com / Password123! (seeded sample data).
+   Check: curl http://<EXTERNAL-IP>/api/health
+
+Updating
+--------
+  Rebuild and push the images with a new tag (-Tag 1.1), change the tag in deploy/k8s/cloud, and apply again;
+  or keep the tag and run: kubectl -n travel-assistant rollout restart deploy/<service>
+
+Pausing and resuming (keeps data, settings and the IP)
+------------------------------------------------------
+An Autopilot cluster can't be stopped, but with no Pods it has no nodes, so compute costs stop. What is left
+costs cents a day: the load balancer and its IP, the 2 GiB Postgres disk, and the cluster fee (covered by the
+GKE free tier for one Autopilot cluster per billing account).
+  Pause:
+       kubectl config use-context gke_<PROJECT_ID>_us-west1_travel-assistant
+       kubectl -n travel-assistant scale deployment --all --replicas=0
+       kubectl -n travel-assistant scale statefulset postgres --replicas=0
+  Resume (the manifests set the replica counts again; ready in 2 to 5 minutes while Autopilot adds a node):
+       kubectl config use-context gke_<PROJECT_ID>_us-west1_travel-assistant
+       kubectl apply -f deploy/k8s/cloud
+       kubectl -n travel-assistant get pods -w
+  The URL stays the same, and the data (accounts, trips) is still there.
+
+Back to the local cluster
+-------------------------
+  kubectl config use-context docker-desktop
+
+Cleaning up (stops all charges)
+-------------------------------
+  gcloud container clusters delete travel-assistant --region us-west1
+  gcloud artifacts repositories delete travel-assistant --location=us-west1
+
+Troubleshooting
+---------------
+  - ImagePullBackOff with "403 Forbidden": step 5 was skipped or has not taken effect yet (IAM changes take a
+    minute; then delete the failed Pods so they retry). Otherwise check the image path and tag.
+  - A Pod stays Pending: Autopilot is adding a node; wait a minute and check "kubectl -n travel-assistant
+    describe pod <name>".
+  - The external IP stays <pending>: creating the load balancer takes 1 to 3 minutes.
+  - "Can't scale up due to exceeded quota" in the Cloud Console: right after the cluster is created, with every
+    Pod still waiting, Autopilot asks for several nodes at once. Each node has a 100 GB boot disk, which counts
+    against the regional SSD_TOTAL_GB quota (250 GB on a new or trial project), so the third one is refused.
+    The Pods then fit on the nodes it did create, and the warning can be ignored. Check with:
+        gcloud compute regions describe us-west1 --format="table(quotas.metric,quotas.usage,quotas.limit)"
+    (this deployment uses one node: 102 of 250 GB). If Pods stay Pending, raise the quota in IAM & Admin > Quotas.

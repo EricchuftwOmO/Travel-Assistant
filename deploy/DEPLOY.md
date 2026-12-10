@@ -1,6 +1,6 @@
 # Deployment
 
-Everything runs in Docker. Each service has its own `Dockerfile` and `.dockerignore` under `backend/`
+Everything runs in containers, with Docker Compose or Kubernetes (see the end). Each service has its own `Dockerfile` and `.dockerignore` under `backend/`
 (`deploy/Dockerfile` is a copy of one for reference). `docker-compose.yml` starts the whole system.
 
 ## Build and run
@@ -46,19 +46,15 @@ No secret is stored in an image, `docker-compose.yml` or git. Real values go in 
 | `FLIGHT_SERVICE_URL`, `USER_SERVICE_URL`, `TRIP_SERVICE_URL` | llm-service | Compose names | flight service for the assistant's flight search; user and trip services for pre-trip notes |
 | `*_SERVICE_URL`, `CORS_ORIGINS`, `UPSTREAM_TIMEOUT_MS`, `LLM_TIMEOUT_MS` | gateway | see `backend/gateway/.env.example` | routing, CORS, timeouts |
 
-## Cloud deployment (Render, planned for Phase III)
+## Kubernetes
 
-Not deployed yet. Render runs Docker images from Git, has managed PostgreSQL and Redis-compatible storage, and
-gives services a private network.
+The same system runs on Kubernetes from the manifests in `deploy/k8s/`:
 
-1. Push the repository to GitHub and connect it to Render.
-2. Create a PostgreSQL instance and a Key Value (Redis) instance in the same region.
-3. For each of the six services, create a Private Service (Docker, Dockerfile `backend/<service>/Dockerfile`)
-   and set its variables from the table above (`JWT_SECRET` and `GROQ_API_KEY` as secrets).
-4. Create the gateway as a Web Service (the only public one), with each `*_SERVICE_URL` pointing at the matching
-   private service. The trip service must stay private: it trusts the `X-User-Id` header the gateway sends.
-5. Health check path: `/health` (every service has it).
-6. Test with `curl https://<gateway-name>.onrender.com/api/flights` and the Postman collection (change `baseUrl`).
+- `deploy/k8s/local`: Docker Desktop Kubernetes (or minikube/kind). Steps in the README, "Run on Kubernetes".
+- `deploy/k8s/cloud`: GKE Autopilot on Google Cloud. Steps, URL and clean-up in [`deploy.txt`](deploy.txt).
+- `deploy/k8s/build-images.*` builds the 9 images; `deploy/k8s/create-secrets.*` creates the Secrets
+  `app-secrets` and `db-credentials` from `.env`, so no key or password is in a manifest, an image or Git.
 
-Known work: use each service's real private port in the `*_SERVICE_URL` values, and add a setting to skip
-`CREATE DATABASE` on first start, since managed PostgreSQL may not allow it.
+Only the frontend (and, locally, the gateway on port 8080) is reachable from outside the cluster. Every other
+service is a `ClusterIP` Service, reached by name, and the trip service must stay internal because it trusts the
+`X-User-Id` header the gateway sends.
