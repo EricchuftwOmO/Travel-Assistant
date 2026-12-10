@@ -1,9 +1,9 @@
-# Builds the 9 images the manifests use: <Registry>/<service>:<Tag> (defaults travel-assistant, 1.0).
+# Builds the 9 images the manifests use: <Registry>/<service>:<Tag> (defaults travel-assistant, 1.1, the tag in the manifests).
 #   Local cluster:  powershell -File deploy\k8s\build-images.ps1     (Docker Desktop Kubernetes uses them directly)
 #   GKE:            powershell -File deploy\k8s\build-images.ps1 -Registry us-west1-docker.pkg.dev/<project>/travel-assistant -Push
 # The frontend is built with VITE_API_URL=/ so the browser calls the API on the frontend's own address;
 # its nginx forwards /api and /graphql to the gateway Service.
-param([string]$Registry = 'travel-assistant', [string]$Tag = '1.0', [switch]$Push)
+param([string]$Registry = 'travel-assistant', [string]$Tag = '1.1', [switch]$Push)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Set-Location $root

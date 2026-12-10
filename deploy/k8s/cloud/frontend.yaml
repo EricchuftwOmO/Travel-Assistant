@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/frontend:1.0
+          image: us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/frontend:1.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80

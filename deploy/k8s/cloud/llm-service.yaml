@@ -37,7 +37,7 @@ spec:
             limits: { cpu: 100m, memory: 64Mi }
       containers:
         - name: llm-service
-          image: us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/llm-service:1.0
+          image: us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/llm-service:1.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3008

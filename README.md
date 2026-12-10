@@ -57,7 +57,7 @@ work after loading the images) and [`deploy/k8s/cloud`](deploy/k8s/cloud) (GKE A
 (`docker compose stop`), since both use ports 5173 and 8080.
 
 ```powershell
-powershell -File deploy\k8s\build-images.ps1      # 9 images: travel-assistant/<service>:1.0
+powershell -File deploy\k8s\build-images.ps1      # 9 images: travel-assistant/<service>:1.1
 powershell -File deploy\k8s\create-secrets.ps1    # Secrets from .env (keys and passwords never go in Git)
 kubectl apply -f deploy/k8s/local
 kubectl -n travel-assistant get pods             # wait until all 13 are Running and 1/1 (about 30 s)
