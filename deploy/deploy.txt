@@ -5,8 +5,9 @@ URL:      http://8.229.141.191/   (the frontend; the API is under /api and /grap
 Project:  project-b0d28d06-7ebc-4b0a-a66 (My First Project)
 Region:   us-west1
 Cluster:  travel-assistant (GKE Autopilot)
-Images:   us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/<service>:1.0 (Artifact Registry)
-Status:   deployed 2026-12-09 (end-to-end tests pass against the URL); paused 2026-12-09: scaled to 0 Pods, see "Pausing and resuming"
+Images:   us-west1-docker.pkg.dev/project-b0d28d06-7ebc-4b0a-a66/travel-assistant/<service>:1.1 (Artifact Registry)
+Status:   deployed 2026-12-09; updated to 1.1 on 2026-12-10 (health, login, GraphQL and the web app checked against the
+          URL); paused 2026-12-10: scaled to 0 Pods. To run it again, see "Pausing and resuming"
 
 What runs there
 ---------------
@@ -72,9 +73,10 @@ Steps (PowerShell; on macOS/Linux use the .sh scripts and $VAR syntax)
 
 Updating
 --------
-  Rebuild and push the images with a new tag (-Tag 1.1), change the tag in deploy/k8s/cloud, and apply again.
-  Always use a new tag: the manifests use imagePullPolicy: IfNotPresent, so a node that already has <service>:1.0
-  keeps running the old image even after a rollout restart.
+  Rebuild and push the images with a new tag (e.g. -Tag 1.2), change the tag in deploy/k8s/cloud (and local), and
+  apply again. Always use a new tag: the manifests use imagePullPolicy: IfNotPresent, so a node that already has
+  <service>:1.1 keeps running the old image even after a rollout restart. Change the default -Tag in
+  deploy/k8s/build-images.* too, so a plain build matches the manifests.
 
 Pausing and resuming (keeps data, settings and the IP)
 ------------------------------------------------------

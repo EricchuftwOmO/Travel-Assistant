@@ -36,7 +36,7 @@ spec:
             limits: { cpu: 100m, memory: 64Mi }
       containers:
         - name: hotel-service
-          image: travel-assistant/hotel-service:1.0
+          image: travel-assistant/hotel-service:1.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3005
