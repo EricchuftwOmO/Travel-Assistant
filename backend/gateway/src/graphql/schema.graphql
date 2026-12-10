@@ -522,13 +522,31 @@ type Advice {
   "The answer"
   content: String!
   model: String
-  "llm = model answer, stub = a travel joke (no LLM key), user = supplied by the caller"
+  "llm = model answer, stub = sample answer from mock mode (AI_MOCK=true or no LLM key), user = supplied by the caller"
   source: AdviceSource
   "The tool calls the assistant made for this answer (empty when it used none)."
   steps: [AdviceStep!]!
   "Flights the assistant's searches found, cheapest first (at most 5). Adding one to a trip is up to the user."
   flights: [Flight!]!
+  """
+  A change the assistant proposed with its add_flight_to_trip tool, or null. Nothing has been changed: the app
+  asks the user to confirm (then calls attachFlight) or cancel.
+  """
+  pendingAction: PendingAction
   createdAt: String!
+}
+
+"A change the assistant proposed and the user has to confirm. Nothing has been changed yet."
+type PendingAction {
+  "add_flight_to_trip (the only kind so far)"
+  type: String!
+  "The trip it would change (one the user owns)"
+  tripId: ID!
+  tripTitle: String!
+  "The flight it would add (one the assistant's search found)"
+  flight: Flight!
+  "One line for the confirm card, e.g. Add ANA NH 177 (SEA → HND, $912.00) to Japan Trip"
+  summary: String!
 }
 
 "One tool call, e.g. a flight search."

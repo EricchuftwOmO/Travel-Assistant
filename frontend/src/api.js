@@ -298,7 +298,13 @@ export const flightsApi = {
 // steps: the tool calls the assistant made; flights: what its searches found (for the chat's cards)
 const ADVICE_FIELDS = `id tripId topic prompt content source createdAt
   steps { tool summary count }
-  flights { ${FLIGHT_FIELDS} }`;
+  flights { ${FLIGHT_FIELDS} }
+  pendingAction { type tripId tripTitle summary flight { ${FLIGHT_FIELDS} } }`;
+
+// The chat adds flights to a trip from outside the trip page; this tells an open trip page to reload.
+export const TRIP_CHANGED = 'trip-changed';
+export const notifyTripChanged = (tripId) =>
+  window.dispatchEvent(new CustomEvent(TRIP_CHANGED, { detail: { tripId: String(tripId) } }));
 
 // Pre-trip notes (a fixed AI chain in the LLM service). Read-only: nothing is saved.
 export const tripNotesApi = {

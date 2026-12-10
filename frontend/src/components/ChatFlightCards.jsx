@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { tripsApi } from '../api';
+import { notifyTripChanged, tripsApi } from '../api';
 import { formatDateTime, formatLocalTime, formatMoney, formatRange } from '../format';
 import ErrorMessage from './ErrorMessage';
 import Modal from './Modal';
@@ -85,6 +85,7 @@ function ConfirmAddDialog({ flight, currentTrip, onClose, onAdded }) {
     setError(null);
     try {
       await tripsApi.attachFlight(tripId, flight.id);
+      notifyTripChanged(tripId);
       onAdded(trip);
     } catch (err) {
       setError(err);

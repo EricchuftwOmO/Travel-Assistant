@@ -60,17 +60,27 @@ uses the sample catalog (`GET /api/places`, `{ placeId }`). The browser map uses
 ## AI Travel Assistant: tool calling
 
 With `GROQ_API_KEY` set, a question (`POST /api/advice`, GraphQL `askAdvice`) runs a tool-calling chain
-(`src/agent.js`): the model decides whether to call `search_flights` and with which airports, date and price,
-sees the results, and decides what to do next. At most 2 searches per question (`AGENT_MAX_TOOL_CALLS`); after that,
-and when the 45 s time budget runs low, it must answer. The tool only reads (GET /api/flights on the flight service);
-the model is told today's date and must only quote flights from the results. The answer is saved with `tool_steps`
-and up to 5 `flights` (JSON), which GraphQL returns as `steps` and `flights`. The chat shows them as cards; adding
-one to a trip needs the user to pick a trip and confirm. Everything the model produces is validated with zod
+(`src/agent.js`): the model decides which of two allow-listed tools to call, with what, sees the results, and decides
+what to do next.
+
+- `search_flights` reads: GET /api/flights on the flight service. At most 2 searches per question
+  (`AGENT_MAX_TOOL_CALLS`); after that, and when the 45 s time budget runs low, it is no longer offered.
+- `add_flight_to_trip` (`flight_id`, optional `trip_id`, default the trip open in the chat) would change data, so it
+  only **proposes**. It is offered only after a search found flights, once per question. The code checks that the
+  flight came from this question's searches and reads the trip from the trip service **as the caller** (`X-User-Id`
+  from the gateway's token check): an unknown trip, someone else's trip or a shared trip you don't own is refused.
+  The result is a `pending_action`; nothing is added. The chat shows it as a card with **Confirm and add** and
+  **Cancel**; confirming calls the GraphQL `attachFlight` mutation as the user (human in the loop).
+
+The model is told today's date and must only quote flights from the results. Each tool call is logged with its time
+(`[agent] search_flights SEA → NRT -> 7 flights (812 ms)`). The answer is saved with `tool_steps`, up to 5 `flights`
+and `pending_action` (JSON), which GraphQL returns as `steps`, `flights` and `pendingAction`. The chat shows the flights
+as cards; adding one by hand needs the user to pick a trip and confirm. Everything the model produces is validated with zod
 (`src/schemas.js`) before it is used: `search_flights` arguments before the flight service is called (an invalid call
 is not run; the model gets the problems back), the final answer (an empty or oversized answer is retried once, without
 tools, then the request fails with `502 LLM_UNAVAILABLE`), and the whole result before it is saved. In mock mode (`AI_MOCK=true`, or no key) a mock
-(`src/mock.js`) takes the model's place in the same chain: it searches flights when a question names two airports and
-otherwise gives a realistic sample answer for the subject asked about (source `stub`).
+(`src/mock.js`) takes the model's place in the same chain: it searches flights when a question names two airports
+(and proposes the cheapest with `add_flight_to_trip` when it also asks to add it to the trip) and otherwise gives a realistic sample answer for the subject asked about (source `stub`).
 
 ## Live flight search (SerpApi Google Flights)
 

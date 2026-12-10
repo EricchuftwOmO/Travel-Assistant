@@ -12,6 +12,25 @@ const MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 30000;
 
 const FLIGHT_SERVICE_URL = process.env.FLIGHT_SERVICE_URL || 'http://localhost:3004';
+const TRIP_SERVICE_URL = process.env.TRIP_SERVICE_URL || 'http://localhost:3001';
+const TRIP_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS) || 5000;
+
+// Reads a trip as the caller, for add_flight_to_trip. The trip service trusts X-User-Id from inside the network
+// (the gateway set user_id from the checked token), so the caller can only see their own and shared trips.
+const tripReader = (userId, fetchImpl = fetch) => async (tripId) => {
+    let res;
+    try {
+        res = await fetchImpl(new URL(`/api/trips/${encodeURIComponent(tripId)}`, TRIP_SERVICE_URL), {
+            headers: { 'X-User-Id': String(userId), Accept: 'application/json' },
+            signal: AbortSignal.timeout(TRIP_TIMEOUT_MS),
+        });
+    } catch {
+        return { error: 'the trip service is unavailable' };
+    }
+    if (res.status === 404) return { error: `trip ${tripId} was not found among the traveler's trips` };
+    if (!res.ok) return { error: `the trip service answered ${res.status}` };
+    return { trip: await res.json() };
+};
 
 // One model call through Groq, returning the assistant message ({ content, tool_calls }).
 const groqCompletion = () => {
@@ -30,8 +49,8 @@ const groqCompletion = () => {
     };
 };
 
-// complete: optional model call for tests (defaults to Groq).
-async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
+// complete: optional model call for tests (defaults to Groq). userId and tripId come from the saved advice record.
+async function generateAdvice({ topic, prompt, userId, tripId }, { complete, fetchImpl, getTrip } = {}) {
     const started = performance.now();
     const done = (outcome) => aiMetrics.recordRequest('advice', outcome, performance.now() - started);
 
@@ -46,11 +65,13 @@ async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
             complete: complete || (mock ? mockCompletion() : groqCompletion()),
             flightServiceUrl: FLIGHT_SERVICE_URL,
             fetchImpl,
+            tripId: tripId ?? null,
+            getTrip: getTrip || (userId ? tripReader(userId, fetchImpl) : null),
         });
         // The whole result must pass its schema before it is saved and shown (zod, schemas.js).
         const checked = AgentResult.safeParse(result);
         if (!checked.success) throw new Error(`the answer failed validation: ${describeIssues(checked.error).join('; ')}`);
-        const { content, steps, flights } = checked.data;
+        const { content, steps, flights, pending_action: pendingAction } = checked.data;
         done(mock ? 'stub' : 'llm');
         return {
             content,
@@ -59,6 +80,8 @@ async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
             // Saved with the advice so the app can show what was searched and the flights found.
             tool_steps: steps.length ? JSON.stringify(steps) : null,
             flights: flights.length ? JSON.stringify(flights) : null,
+            // A change the model proposed; the app asks the user to confirm it (nothing has been changed).
+            pending_action: pendingAction ? JSON.stringify(pendingAction) : null,
         };
     } catch (err) {
         done('failed');
@@ -72,7 +95,9 @@ const hooks = {
         if (values.content) {
             Object.assign(values, { model: 'user', source: 'user' });
         } else {
-            Object.assign(values, await generateAdvice({ topic: values.topic || 'general', prompt: values.prompt }));
+            Object.assign(values, await generateAdvice({
+                topic: values.topic || 'general', prompt: values.prompt, userId: values.user_id, tripId: values.trip_id,
+            }));
         }
     },
 };

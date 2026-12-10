@@ -4,6 +4,7 @@ import { adviceApi, tripsApi } from '../api';
 import { useAuth } from '../auth';
 import ChatMarkdown from './ChatMarkdown';
 import ChatFlightCards from './ChatFlightCards';
+import ChatPendingAction from './ChatPendingAction';
 
 // The AI Travel Assistant as a floating chat. It uses the gateway's GraphQL API (myAdvice and
 // askAdvice), which takes the user from the login token, so a client cannot ask as someone else.
@@ -27,6 +28,7 @@ const assistantMessage = (advice) => ({
   stub: advice.source === 'stub',
   steps: advice.steps || [],
   flights: advice.flights || [],
+  pendingAction: advice.pendingAction || null,
 });
 
 const toMessages = (advice) => [
@@ -49,7 +51,7 @@ function ChatSteps({ steps }) {
   return (
     <ul className="chat-steps">
       {steps.map((step, index) => (
-        <li key={index}>🔎 {step.summary}</li>
+        <li key={index}>{step.tool === 'add_flight_to_trip' ? '📝' : '🔎'} {step.summary}</li>
       ))}
     </ul>
   );
@@ -242,6 +244,7 @@ export default function ChatWidget() {
                   {message.stub && <span className="chat-stub">Sample answer (mock mode)</span>}
                 </div>
                 <ChatFlightCards flights={message.flights} currentTrip={trip} />
+                <ChatPendingAction action={message.pendingAction} />
               </div>
             ))}
             {history?.length > 0 && (
@@ -282,6 +285,7 @@ export default function ChatWidget() {
                   )}
                 </div>
                 <ChatFlightCards flights={message.flights} currentTrip={trip} />
+                <ChatPendingAction action={message.pendingAction} />
               </div>
             ))}
             {sending && (

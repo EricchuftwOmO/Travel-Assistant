@@ -270,6 +270,19 @@ const resolvers = {
         // The LLM service stores these as JSON text.
         steps: (parent) => parseJsonList(parent.tool_steps),
         flights: (parent) => parseJsonList(parent.flights),
+        pendingAction: (parent) => {
+            try {
+                const action = parent.pending_action ? JSON.parse(parent.pending_action) : null;
+                return action && action.flight ? action : null;
+            } catch {
+                return null;
+            }
+        },
+    },
+
+    PendingAction: {
+        tripId: pick('trip_id'),
+        tripTitle: pick('trip_title'),
     },
 
     // The REST user has these nested objects already; the fallback covers a user without them.

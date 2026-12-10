@@ -74,8 +74,8 @@ test(`the cap: after ${MAX_TOOL_CALLS} searches the model must answer`, async ()
 
     assert.equal(service.urls.length, MAX_TOOL_CALLS); // the third search was not run
     assert.match(result.steps.at(-1).summary, /limit reached/);
-    // On its last turn the model is not allowed to call tools.
-    assert.equal(model.sent.at(-1).tool_choice, 'none');
+    // After the cap, search_flights is no longer offered (only the proposal tool, since flights were found).
+    assert.deepEqual(model.sent.at(-1).tools.map((t) => t.function.name), ['add_flight_to_trip']);
     assert.equal(result.content, 'Here is what I found.');
 });
 
@@ -157,4 +157,111 @@ test('search_flights arguments that fail the schema are not run; the model gets 
     const toolReply = JSON.parse(model.sent[1].messages.at(-1).content);
     assert.match(toolReply.error, /origin must be a 3-letter IATA code; maxPrice must be a positive number/);
     assert.match(result.steps[0].summary, /Search not run/);
+});
+
+// ---------- add_flight_to_trip: the second tool only proposes; the user confirms in the app ----------
+
+const addCall = (id, args) => ({ id, type: 'function', function: { name: 'add_flight_to_trip', arguments: JSON.stringify(args) } });
+const TRIPS = {
+    5: { id: 5, title: 'Japan Trip', role: 'owner' },
+    9: { id: 9, title: "Bob's trip", role: 'member' },
+};
+// A fake trip reader (llm.js reads the trip service as the caller); records the ids it was asked for.
+function fakeTrips() {
+    const asked = [];
+    const getTrip = async (id) => {
+        asked.push(Number(id));
+        return TRIPS[id] ? { trip: TRIPS[id] } : { error: `trip ${id} was not found among the traveler's trips` };
+    };
+    return { getTrip, asked };
+}
+const run = (model, extra = {}) =>
+    runAgent({ prompt: 'Find SEA to NRT on Dec 25 and add the cheapest to my trip', complete: model.complete, flightServiceUrl: 'http://flights:3004', fetchImpl: fakeFlightService().fetchImpl, now: NOW, log: quiet, ...extra });
+
+test('search, then add_flight_to_trip: a pending action for the open trip, nothing changed', async () => {
+    const model = scriptedModel([
+        { content: '', tool_calls: [toolCall('c1', { origin: 'SEA', destination: 'NRT', departDate: '2026-12-25' })] },
+        { content: '', tool_calls: [addCall('c2', { flight_id: 42 })] },
+        { content: 'I found Alaska AS 2262 for $578. Confirm it below to add it to Japan Trip.' },
+    ]);
+    const trips = fakeTrips();
+    const result = await run(model, { tripId: 5, getTrip: trips.getTrip });
+
+    assert.deepEqual(trips.asked, [5]); // the trip is read (as the caller), never written
+    assert.equal(result.pending_action.type, 'add_flight_to_trip');
+    assert.equal(result.pending_action.trip_id, 5);
+    assert.equal(result.pending_action.flight.flight_number, 'AS 2262');
+    assert.match(result.pending_action.summary, /Add Alaska AS 2262 \(SEA → NRT, \$578\.00\) to Japan Trip/);
+    assert.equal(result.steps[1].tool, 'add_flight_to_trip');
+    assert.match(result.steps[1].summary, /waiting for your confirmation/);
+    // The model was told it has not been added yet.
+    const toolMessage = model.sent[2].messages.findLast((m) => m.role === 'tool');
+    assert.match(JSON.parse(toolMessage.content).message, /Nothing was added yet.*Do not say it was added/);
+});
+
+test('add_flight_to_trip is only offered after a search found flights', async () => {
+    const model = scriptedModel([{ content: 'Which airports?' }]);
+    await run(model, { tripId: 5, getTrip: fakeTrips().getTrip });
+    assert.deepEqual(model.sent[0].tools.map((t) => t.function.name), ['search_flights']);
+});
+
+test('a flight the searches did not find, a trip that is not yours, or a member trip is refused', async () => {
+    const cases = [
+        [{ flight_id: 999 }, 5, /not one of the flights search_flights found/],
+        [{ flight_id: 42, trip_id: 77 }, 5, /not found among the traveler's trips/],
+        [{ flight_id: 42, trip_id: 9 }, 5, /only the owner/],
+        [{ flight_id: 42 }, null, /no trip is open/],
+        [{ flight_id: 'abc' }, 5, /flight_id/],
+    ];
+    for (const [args, tripId, error] of cases) {
+        const model = scriptedModel([
+            { content: '', tool_calls: [toolCall('c1', { origin: 'SEA', destination: 'NRT', departDate: '2026-12-25' })] },
+            { content: '', tool_calls: [addCall('c2', args)] },
+            { content: 'I could not set that up.' },
+        ]);
+        const result = await run(model, { tripId, getTrip: fakeTrips().getTrip });
+        assert.equal(result.pending_action, null, JSON.stringify(args));
+        assert.match(result.steps[1].summary, /^Not proposed:/);
+        assert.match(JSON.parse(model.sent[2].messages.findLast((m) => m.role === 'tool').content).error, error);
+    }
+});
+
+test('only one proposal per question, and unknown tools are refused', async () => {
+    const model = scriptedModel([
+        { content: '', tool_calls: [toolCall('c1', { origin: 'SEA', destination: 'NRT', departDate: '2026-12-25' })] },
+        { content: '', tool_calls: [addCall('c2', { flight_id: 42 }), addCall('c3', { flight_id: 41 }),
+            { id: 'c4', type: 'function', function: { name: 'delete_trip', arguments: '{"trip_id":5}' } }] },
+        { content: 'Confirm it below.' },
+    ]);
+    const result = await run(model, { tripId: 5, getTrip: fakeTrips().getTrip });
+    assert.equal(result.pending_action.flight.id, 42);
+    const results = model.sent[2].messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+    assert.match(results[2].error, /only one flight/);
+    assert.match(results[3].error, /unknown tool delete_trip/);
+    // After the proposal no tool but search is offered (and searches are left), so the model has to answer next.
+    assert.deepEqual(model.sent[2].tools.map((t) => t.function.name), ['search_flights']);
+});
+
+test('generateAdvice reads the trip as the caller and saves the pending action as JSON', async () => {
+    const model = scriptedModel([
+        { content: '', tool_calls: [toolCall('c1', { origin: 'SEA', destination: 'NRT', departDate: '2026-12-25' })] },
+        { content: '', tool_calls: [addCall('c2', { flight_id: 42 })] },
+        { content: 'Confirm it below.' },
+    ]);
+    const service = fakeFlightService();
+    const tripCalls = [];
+    const fetchImpl = async (url, options) => {
+        if (String(url).includes('/api/trips/')) {
+            tripCalls.push({ url: String(url), user: options.headers['X-User-Id'] });
+            return { ok: true, status: 200, json: async () => TRIPS[5] };
+        }
+        return service.fetchImpl(url, options);
+    };
+    const advice = await generateAdvice({ topic: 'general', prompt: 'Add the cheapest to my trip', userId: '3', tripId: 5 }, { complete: model.complete, fetchImpl });
+    assert.equal(tripCalls.length, 1);
+    assert.match(tripCalls[0].url, /\/api\/trips\/5$/);
+    assert.equal(tripCalls[0].user, '3'); // as the caller, so only their own and shared trips are visible
+    const pending = JSON.parse(advice.pending_action);
+    assert.equal(pending.trip_title, 'Japan Trip');
+    assert.equal(pending.flight.id, 42);
 });
