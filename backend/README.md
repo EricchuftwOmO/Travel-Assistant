@@ -57,6 +57,15 @@ and saves it in `places` (`google_place_id`, address, lat, lng). Without a key t
 uses the sample catalog (`GET /api/places`, `{ placeId }`). The browser map uses the same key (or
 `GOOGLE_MAPS_API_KEY`) through the Maps JavaScript API.
 
+Reliability (`src/helpers/googlePlaces.js`): each request to Google has a 4 s budget (`PLACES_TIMEOUT_MS`, under the
+gateway's 5 s to the trip service) and 2 s per attempt (`PLACES_ATTEMPT_TIMEOUT_MS`). Timeouts, network errors, 429 and
+5xx are retried up to 2 times (`PLACES_RETRIES`) with exponential backoff and jitter (about 250 ms, then 500 ms;
+`PLACES_RETRY_DELAY_MS`; a longer `Retry-After` wins), while the budget lasts. A bad key, a bad request and an unknown
+place are not retried. If Google still fails, nearby searches and locate fall back to the last answer for the same
+search (up to a day old); with none, the error is a short 502 or 503 ("Google Places did not respond"). Tested with
+Google made unreachable inside the container: a cached search still answered in 11 ms, a new one gave up after two
+attempts in 4.0 s.
+
 ## AI Travel Assistant: tool calling
 
 With `GROQ_API_KEY` set, a question (`POST /api/advice`, GraphQL `askAdvice`) runs a tool-calling chain

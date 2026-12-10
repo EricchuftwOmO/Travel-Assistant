@@ -74,7 +74,7 @@ flowchart TB
 
     llm -.->|"if GROQ_API_KEY is set"| groq
     flight -.->|"timeout, retry, catalog fallback"| serpapi
-    trip -.->|"Add place map"| places
+    trip -.->|"Add place map (timeout, retries, last-answer fallback)"| places
     user -.->|"verify the ID token"| identity
 
     classDef external stroke-dasharray: 5 5,fill:#ffffff,color:#333
