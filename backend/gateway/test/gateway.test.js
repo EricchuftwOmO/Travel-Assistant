@@ -77,13 +77,10 @@ before(async () => {
             user: { url: userUrl = await userService(), timeoutMs: 1000 },
             trip: { url: await echoService('trip'), timeoutMs: 1000 },
             search: { url: await echoService('search'), timeoutMs: 1000 },
-            budget: { url: await echoService('budget'), timeoutMs: 1000 },
             flight: { url: await echoService('flight'), timeoutMs: 1000 },
             hotel: { url: await echoService('hotel'), timeoutMs: 1000 },
             carRental: { url: await echoService('carRental'), timeoutMs: 1000 },
             llm: { url: await echoService('llm'), timeoutMs: 1000 },
-            // The planner is "slow": it never answers, to test the timeout
-            planner: { url: await listen(() => {}), timeoutMs: 200 },
         },
     };
     gateway = await listen(createApp(config));
@@ -99,14 +96,12 @@ test('routes each path to the owning service', async () => {
         ['/api/trips?userId=1', 'trip'],
         ['/api/trips/1', 'trip'],
         ['/api/trips/1/items', 'trip'],
-        ['/api/trips/1/budget', 'budget'],
         ['/api/trips/1/itineraries/2/items', 'trip'],
         ['/api/auth/login', 'user'],
         ['/api/users/me', 'user'],
         ['/api/trips/1/flights', 'trip'],
         ['/api/places?city=Tokyo', 'trip'],
         ['/api/activities/search?city=seattle', 'search'],
-        ['/api/budget/estimate', 'budget'],
         ['/api/flights?origin=SEA', 'flight'],
         ['/api/flights/3', 'flight'],
         ['/api/hotels?city=Tokyo', 'hotel'],
@@ -168,8 +163,17 @@ test('unknown path returns 404 NOT_FOUND', async () => {
     assert.equal((await res.json()).error.code, 'NOT_FOUND');
 });
 
+// A gateway whose trip service never answers ("slow"), to test timeouts.
+async function slowTripGateway() {
+    const config = {
+        corsOrigins: [], healthPath: '/health', healthTimeoutMs: 200, logRequests: false,
+        services: { user: { url: userUrl, timeoutMs: 1000 }, trip: { url: await listen(() => {}), timeoutMs: 200 } },
+    };
+    return listen(createApp(config));
+}
+
 test('service that does not answer returns 504 UPSTREAM_TIMEOUT', async () => {
-    const res = await fetchAs(`${gateway}/api/planner/proposals`, { method: 'POST' });
+    const res = await fetchAs(`${await slowTripGateway()}/api/trips`, { method: 'POST' });
     assert.equal(res.status, 504);
     assert.equal((await res.json()).error.code, 'UPSTREAM_TIMEOUT');
 });
@@ -188,14 +192,21 @@ test('service that is down returns 502 UPSTREAM_UNAVAILABLE', async () => {
     assert.ok(res.headers.get('x-request-id'));
 });
 
-test('unconfigured planner is not routed', async () => {
+test('a service without a URL is not routed', async () => {
     const config = {
         corsOrigins: [], healthPath: '/health', healthTimeoutMs: 500, logRequests: false,
-        services: { user: { url: userUrl, timeoutMs: 1000 }, planner: { url: '', timeoutMs: 1000 } },
+        services: { user: { url: userUrl, timeoutMs: 1000 }, llm: { url: '', timeoutMs: 1000 } },
     };
-    const noPlanner = await listen(createApp(config));
-    const res = await fetchAs(`${noPlanner}/api/planner/proposals`, { method: 'POST' });
+    const noLlm = await listen(createApp(config));
+    const res = await fetchAs(`${noLlm}/api/advice`, { method: 'POST' });
     assert.equal(res.status, 404);
+});
+
+test('removed routes for services that were never built are not routed', async () => {
+    for (const path of ['/api/budget/estimate', '/api/planner/proposals']) {
+        const res = await fetchAs(gateway + path);
+        assert.equal(res.status, 404, path);
+    }
 });
 
 test('CORS: allowed origin gets headers, preflight answered by the gateway', async () => {
@@ -214,15 +225,21 @@ test('CORS: allowed origin gets headers, preflight answered by the gateway', asy
     assert.match(res.headers.get('access-control-allow-methods'), /POST/);
 });
 
-test('combined health check reports each service', async () => {
-    // The stub planner never answers, so the gateway reports "degraded"
-    const res = await fetchAs(`${gateway}/api/health`);
+test('combined health check: ok when every service is up, degraded when one is not', async () => {
+    let res = await fetchAs(`${gateway}/api/health`);
+    assert.equal(res.status, 200);
+    let body = await res.json();
+    assert.equal(body.status, 'ok');
+    assert.deepEqual(Object.keys(body.services).sort(), ['carRental', 'flight', 'hotel', 'llm', 'search', 'trip', 'user']);
+
+    // The slow trip service never answers
+    res = await fetchAs(`${await slowTripGateway()}/api/health`);
     assert.equal(res.status, 503);
-    const body = await res.json();
+    body = await res.json();
     assert.equal(body.status, 'degraded');
-    assert.equal(body.services.trip.status, 'up');
-    assert.equal(body.services.planner.status, 'down');
-    assert.equal(body.services.planner.reason, 'timeout');
+    assert.equal(body.services.user.status, 'up');
+    assert.equal(body.services.trip.status, 'down');
+    assert.equal(body.services.trip.reason, 'timeout');
 });
 
 test('gateway liveness check', async () => {

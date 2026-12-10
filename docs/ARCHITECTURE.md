@@ -492,11 +492,11 @@ Travel-Assistant/
     └── llm-service/              openapi.yaml, Dockerfile, package.json
                                 (flight-service also has src/serpapi.js and src/liveSearch.js;
                                  llm-service also has src/agent.js (both tools), src/schemas.js (zod),
-                                 src/notes.js, src/llm.js and src/mock.js)
+                                 src/notes.js and src/notesStore.js (pre-trip notes), src/llm.js and src/mock.js)
 ```
 
 API reference: `backend/gateway/openapi.yaml` and each service's Swagger UI at `http://localhost:<port>/docs` (with `docker-compose.dev.yml`).
-GraphQL schema: `backend/gateway/src/graphql/schema.graphql` (21 queries, 23 mutations), with GraphiQL at `http://localhost:8080/graphql`.
+GraphQL schema: `backend/gateway/src/graphql/schema.graphql` (21 queries, 26 mutations), with GraphiQL at `http://localhost:8080/graphql`.
 Nested lists are batched with DataLoader (`src/graphql/loaders.js`): flights, days and places for any number of trips are one
 Trip Service call each (`/api/trips/flights?tripIds=…`, `/api/trips/itineraries?tripIds=…&include=items`). Queries deeper than
 6 levels or larger than 300 fields are refused before they run (`src/graphql/queryLimits.js`).

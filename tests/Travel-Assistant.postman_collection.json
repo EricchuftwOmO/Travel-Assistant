@@ -93,9 +93,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200 or 503 (degraded)', () => pm.expect([200, 503]).to.include(pm.response.code));",
+                  "pm.test('Status is 200 (every service up)', () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "['trip', 'flight', 'hotel', 'carRental', 'search', 'llm'].forEach((s) => pm.test(`${s} service is up`, () => pm.expect(body.services[s].status).to.eql('up')));"
+                  "pm.test('status ok', () => pm.expect(body.status).to.eql('ok'));",
+                  "['user', 'trip', 'flight', 'hotel', 'carRental', 'search', 'llm'].forEach((s) => pm.test(`${s} service is up`, () => pm.expect(body.services[s].status).to.eql('up')));"
                 ]
               }
             }
@@ -113,7 +114,7 @@
                 "health"
               ]
             },
-            "description": "Returns 503 (degraded) while the planned Budget service does not exist; every service built so far must be up."
+            "description": "Calls /health on every service. 200 ok when all are up; 503 degraded (with the reason per service) when one is not. 'search' is the Activity service."
           }
         }
       ]

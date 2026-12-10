@@ -3,10 +3,10 @@ info:
   title: Travel Assistant API
   version: 0.2.0
   description: Single entry point for the Travel Assistant frontend. The API gateway forwards every /api/*
-    request to the service that owns it (User, Trip, Activity, Budget, Flight, Hotel, Car Rental, LLM advice) and
+    request to the service that owns it (User, Trip, Activity, Flight, Hotel, Car Rental, LLM advice) and
     asks the user service to check the login token (bearer JWT) on every route except sign-up, login, Google sign-in
-    and reading flights, hotels, car rentals and activities, and adds CORS, X-Request-Id tracing, timeouts and uniform errors. Only the endpoints implemented so far are
-    listed here. Each service also publishes its own spec and Swagger UI at /docs on its development port (private; published only by docker-compose.dev.yml)
+    and reading flights, hotels, car rentals and activities, and adds CORS, X-Request-Id tracing, timeouts and uniform errors. Every endpoint a client can reach through the gateway is
+    listed here (GraphQL is documented in schema.graphql). Each service also publishes its own spec and Swagger UI at /docs on its development port (private; published only by docker-compose.dev.yml)
     (3009 accounts (REST), 3001 trips, 3004 flights, 3005 hotels, 3006 car rentals, 3007 activities, 3008 advice).
 servers:
   - url: http://localhost:8080
@@ -39,7 +39,7 @@ paths:
                     status: up
                     httpStatus: 200
                     latencyMs: 4
-                  budget:
+                  user:
                     status: up
                     httpStatus: 200
                     latencyMs: 3
@@ -270,6 +270,211 @@ paths:
       security:
         - {}
         - bearerAuth: []
+  /api/auth/validate:
+    get:
+      tags:
+      - Auth
+      summary: Check a bearer token (used by the gateway)
+      description: 200 when the token verifies and the account still exists, with the account's role (read from the
+        database each time, so a changed role counts at once). Does no profile lookups.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The token is valid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: integer
+                    example: 1
+                  role:
+                    type: string
+                    enum:
+                    - user
+                    - admin
+                    example: user
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/users/me:
+    get:
+      tags:
+      - Users
+      summary: My profile
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The signed-in user, with language settings and travel preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags:
+      - Users
+      summary: Replace my name and email (simple update)
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - email
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                  example: Alice Chen
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: The updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Users
+      summary: Delete my account
+      description: Asks the trip service to delete my trips first (`DELETE /internal/my-data` with `X-User-Id`), then
+        deletes the account. If the trip service cannot, the account is kept (502).
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/Error'
+  /api/users/me/basic-info:
+    patch:
+      tags:
+      - Users
+      summary: Save the Basic Information tab
+      description: Email changes need a separate verification step and are not accepted here.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BasicInfoRequest'
+      responses:
+        '200':
+          description: The updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/users/me/language-settings:
+    get:
+      tags:
+      - Users
+      summary: My language and time zone
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Language settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LanguageSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags:
+      - Users
+      summary: Save the Language & Timezone tab
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language:
+                  type: string
+                  example: zh-TW
+                timezone:
+                  type: string
+                  example: Asia/Taipei
+      responses:
+        '200':
+          description: The saved settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LanguageSettings'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/users/me/travel-preferences:
+    get:
+      tags:
+      - Users
+      summary: My travel preferences
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Travel preferences (empty defaults if never saved)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags:
+      - Users
+      summary: Save the Travel Preferences tab
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TravelPreferences'
+      responses:
+        '200':
+          description: The saved preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelPreferences'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/trips:
     post:
       tags:
@@ -3318,26 +3523,114 @@ components:
           description: Must be on or after startDate
     User:
       type: object
-      required:
-        - id
-        - name
-        - email
-        - createdAt
       properties:
         id:
           type: integer
+          example: 1
+        firstName:
+          type: string
+          example: Alice
+        lastName:
+          type: string
+          example: Chen
         name:
           type: string
+          example: Alice Chen
         email:
           type: string
-          format: email
+          example: alice@example.com
         role:
           type: string
-          enum: [user, admin]
-          description: admin may see the system dashboard (GraphQL metrics). Read-only.
+          enum:
+          - user
+          - admin
+          description: admin may see the system dashboard. Read-only; it can't be changed through the API.
+        gender:
+          type: string
+          nullable: true
+        dateOfBirth:
+          type: string
+          nullable: true
+          example: '2000-05-10'
+        phone:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        language:
+          type: string
+          example: en
+        timezone:
+          type: string
+          example: America/Los_Angeles
         createdAt:
           type: string
           format: date-time
+        languageSettings:
+          $ref: '#/components/schemas/LanguageSettings'
+        travelPreferences:
+          $ref: '#/components/schemas/TravelPreferences'
+    BasicInfoRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+          maxLength: 50
+        lastName:
+          type: string
+          maxLength: 50
+        gender:
+          type: string
+          nullable: true
+          enum:
+          - MALE
+          - FEMALE
+          - NON_BINARY
+          - OTHER
+          - PREFER_NOT_TO_SAY
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+          example: '2000-05-10'
+        phone:
+          type: string
+          nullable: true
+          example: +1 (253) 555-0198
+        country:
+          type: string
+          nullable: true
+          example: United States
+    LanguageSettings:
+      type: object
+      properties:
+        language:
+          type: string
+          example: en
+        timezone:
+          type: string
+          example: America/Los_Angeles
+    TravelPreferences:
+      type: object
+      properties:
+        budgetLevel:
+          type: string
+          nullable: true
+          enum:
+          - BUDGET
+          - MODERATE
+          - LUXURY
+        travelStyles:
+          type: array
+          items:
+            type: string
+            enum:
+            - ADVENTURE
+            - NATURE
+            - CULTURE
+            - FOOD
+            - RELAXATION
     AuthResponse:
       type: object
       required:
@@ -4495,6 +4788,12 @@ components:
         items:
           - { category: entry, priority: high, title: Check your passport and entry rules, detail: Make sure your passport is valid for the whole stay., day: null }
   responses:
+    Error:
+      description: An error from the user service
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     ValidationError:
       description: The request has invalid parameters, an invalid body, or malformed JSON
       content:

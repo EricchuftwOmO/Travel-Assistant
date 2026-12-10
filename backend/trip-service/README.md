@@ -164,7 +164,7 @@ Errors use the same JSON shape as the other services: `{ "error": { "code", "mes
 
 ## API Documentation
 
-The documentation source is [`docs/openapi.yaml`](docs/openapi.yaml). While the service is running, open http://localhost:3001/docs to browse every endpoint with its parameters, JSON formats, status codes, and examples.
+The documentation source is [`openapi.yaml`](openapi.yaml). While the service is running, open http://localhost:3001/docs to browse every endpoint with its parameters, JSON formats, status codes, and examples.
 
 To send requests from that page, log in through `POST /auth/login`, click **Authorize**, and paste the token. The same endpoints are also in the combined gateway spec, `backend/gateway/openapi.yaml`.
 

@@ -2,9 +2,9 @@
 
 TCSS 559 Autumn 2026. A travel-planning app: a React frontend and small services behind an API gateway, all run with Docker.
 
-- **Frontend** (`frontend/`, React + Vite): Flight Search, My Trips, Trip Details (Overview + Day tabs), My Profile and an AI assistant box. It talks only to the gateway's GraphQL API.
+- **Frontend** (`frontend/`, React + Vite): Flight Search, My Trips, Trip Details (Overview with pre-trip notes and the checklist, Day tabs, Expenses), My Profile, an AI assistant box and the admin Dashboard. It talks only to the gateway's GraphQL API.
 - **User service**: accounts, login, Sign in with Google and profiles, as a **REST** API. The only service that handles tokens.
-- **Trip service**: trips, flights attached to trips, day-by-day itineraries, places.
+- **Trip service** (the monolith): trips, flights attached to trips, day-by-day itineraries, places, sharing a trip with other accounts, shared expenses and balances, and the pre-trip checklist.
 - **Flight, hotel, car-rental and activity services**: CRUD, filters, PostgreSQL, Redis cache.
 - **LLM service** (the AI part): an AI assistant that can search flights and propose adding one to your trip, which you confirm (tool calling) and pre-trip notes for a trip (a fixed chain), which you can save as the trip's checklist in the Trip service.
 - **API gateway**: single entry point on port 8080. Serves the **GraphQL** API the frontend uses, asks the user service to check login tokens, and routes REST requests.
@@ -33,7 +33,7 @@ To work on the frontend with hot reload instead: `cd frontend && npm install && 
 
 > Upgrading from an older checkout? Accounts moved out of `trip_db` into the new `user_db`, so reset the sample data once with `docker compose down -v`.
 
-`GET /api/health` returns 503 "degraded" on purpose: the Budget service is planned, not built yet.
+`GET /api/health` calls `/health` on every service: `200 "ok"` when all are up, otherwise `503 "degraded"` with the reason for each.
 
 Stop with `docker compose down` (keeps data) or `docker compose down -v` (back to sample data).
 Ports and environment variables: [`deploy/DEPLOY.md`](deploy/DEPLOY.md). Kubernetes: see below.
@@ -109,12 +109,13 @@ curl -X POST http://localhost:8080/api/auth/login -H "Content-Type: application/
 |---|---|---|
 | Accounts and profile (GraphQL, what the frontend uses) | `POST /api/graphql` (or `/graphql`): `me`, `register`, `login`, `loginWithGoogle`, `updateBasicInfo`, `updateLanguageSettings`, `updateTravelPreferences`, `deleteMe` | |
 | Accounts (REST, user service) | `/api/auth/register`, `/api/auth/login`, `/api/auth/google`, `/api/users/me` | |
-| Trips, flights on trips, itineraries, places, advice (GraphQL, what the frontend uses) | `myTrips`, `trip`, `itineraryDay`, `createTrip`, `updateTrip`, `deleteTrip`, `attachFlight`, `detachFlight`, `addItineraryItem`, `reorderItineraryItems`, `removeItineraryItem`, `places`, `nearbyPlaces`, `locatePlace`, `myAdvice`, `askAdvice`, `flights` (see `backend/gateway/README.md`) | |
-| Trips and itineraries (REST) | `/api/trips`, `/api/trips/{id}/itineraries/{day}/items` | title, upcoming, past |
+| Trips, flights on trips, itineraries, places, sharing, expenses, advice, notes and checklist (GraphQL, what the frontend uses) | `myTrips`, `trip` (with `members`, `expenses`, `balances`, `checklist`), `itineraryDay`, `createTrip`, `updateTrip`, `deleteTrip`, `attachFlight`, `detachFlight`, `addItineraryItem`, `reorderItineraryItems`, `removeItineraryItem`, `addTripMember`, `linkTripMember`, `removeTripMember`, `addExpense`, `updateExpense`, `deleteExpense`, `places`, `nearbyPlaces`, `locatePlace`, `myAdvice`, `askAdvice`, `tripNotes`, `saveTripNotesToChecklist`, `setChecklistItemDone`, `removeChecklistItem`, `flights`, `metrics` (admins) (see `backend/gateway/README.md`) | |
+| Trips and itineraries (REST) | `/api/trips`, `/api/trips/{id}/itineraries/{day}/items` | `search` (in the title), `status` (`upcoming` or `past`) |
+| Sharing, expenses, checklist (REST) | `/api/trips/{id}/members`, `/api/trips/{id}/expenses`, `/api/trips/{id}/balances`, `/api/trips/{id}/checklist` | `category` (expenses) |
 | Trip flights | `/api/trips/{id}/flights` (`POST { flightId }`), or `flightId` when creating a trip | |
 | Places (sample catalog) | `/api/places` | `city`, `category` |
 | Places (Google) | `/api/places/nearby`, `/api/places/locate` | `lat`, `lng`, `radius`, `category` |
-| Flights | `/api/flights` | `origin`, `destination`, `departDate`, `maxPrice` |
+| Flights | `/api/flights` | `origin`, `destination`, `departDate`, `maxPrice`, `source` (`catalog` or `serpapi`) |
 | Hotels | `/api/hotels` | `city`, `country`, `minStars`, `maxPrice`, `available` |
 | Car rentals | `/api/car-rentals` | `city`, `carType`, `minSeats`, `maxPrice`, `available` |
 | Activities | `/api/activities` | `city`, `category`, `maxPrice`, `q` |
@@ -148,7 +149,7 @@ curl http://localhost:8080/api/trips/1/checklist -H "Authorization: Bearer $TOKE
 npx newman run tests/Travel-Assistant.postman_collection.json -e tests/local.postman_environment.json
 
 # Unit tests (Node 22+, no database needed)
-(cd backend/gateway && npm install && npm test)        # 59 tests
+(cd backend/gateway && npm install && npm test)        # 60 tests
 (cd backend/llm-service && npm install && npm test)    # 58 tests
 (cd backend/user-service && npm install && npm test)   # REST routes, Google sign-in and profile validation
 (cd backend/trip-service && npm install && npm test)   # 37 tests (Google Places client with retries, expenses, batch reads, checklist)
@@ -165,19 +166,17 @@ SQL exports are in [`data/`](data/README.md).
 frontend/       React app (Vite); Dockerfile serves it with nginx on port 5173
 backend/        gateway, user-service, trip-service, flight/hotel/car-rental/activity-service, llm-service
 docker-compose.yml
-data/           SQL exports of the six databases
+data/           SQL exports of the seven databases
 tests/          Postman collection and environment (import into Postman)
 deploy/         k8s/local and k8s/cloud manifests, build and Secret scripts, deploy.txt (GKE), DEPLOY.md
 docs/ARCHITECTURE.md
 ```
 
-## Planned for Phase III
-
-Trip members, shared expenses and settlements, live flight and hotel data from SerpApi,
-Google Places and a map on the Day tabs, cloud deployment.
-
 ## Design
 
-Architecture, API, data model, mockups and the AI workflow are in the design document (`GroupName_PhaseII.pdf`).
-The LLM service is the AI component: it calls the flight, hotel and activity services, lets the model pick from
-their results, and computes the cost itself. Prices and ids always come from the services, never the model.
+Architecture, the data model and both AI chains (with sequence diagrams) are in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The LLM service is the AI component. Its assistant may call two tools
+(`search_flights` on the flight service, and `add_flight_to_trip`, which only proposes a change the user confirms),
+and its pre-trip notes chain reads the user and trip services, asks the model once for JSON notes, validates them and,
+after the user confirms, saves them as the trip's checklist in the trip service. Prices, ids and trip data always come
+from the services, never from the model.
