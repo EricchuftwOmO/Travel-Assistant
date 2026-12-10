@@ -192,10 +192,13 @@ The data in `src/data/seed.sql` is simulated. It contains 15 trips (owned by the
 
 ## Design Notes and Limitations
 
-- Flights, hotels, car rentals, activities, and advice are separate services. Shared trips and expenses are not built yet.
+- Flights, hotels, car rentals, activities, and advice are separate services.
 - CORS is handled by the API gateway, so this service does not send CORS headers itself.
-- Places come from the sample catalog in the database. There is no Google Places integration yet; the `googlePlaceId` field is reserved for it and is currently empty.
-- Each trip has one owner, and trips cannot be shared.
+- Places come from the sample catalog in the database, or from Google Places (`helpers/googlePlaces.js`) when
+  `GOOGLE_PLACES_API_KEY` is set. Calls to Google have a 4 s budget, are retried with exponential backoff on timeouts,
+  network errors, 429 and 5xx, and fall back to the last answer for the same search when Google is down
+  (see `backend/README.md`).
+- Each trip has one owner, who can share it with member accounts (members read it and manage its expenses).
 - Deleting an account also deletes that account's trips.
 - A trip in progress counts as `upcoming` until its end date has passed, based on the database server's current date.
 - Passwords cannot be changed after registration.
