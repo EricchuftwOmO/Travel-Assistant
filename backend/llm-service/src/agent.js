@@ -3,6 +3,9 @@
 // The tool only reads (it searches the flight service); nothing is booked or added to a trip here.
 // Adding a found flight to a trip is a separate step the user confirms in the app.
 
+const { SearchFlightsArgs, FinalAnswer, describeIssues } = require('./schemas');
+const { aiMetrics } = require('./metrics');
+
 const MAX_TOOL_CALLS = Number(process.env.AGENT_MAX_TOOL_CALLS) || 2;
 const TIME_BUDGET_MS = Number(process.env.AGENT_TIME_BUDGET_MS) || 45000; // stays inside the gateway's limit
 const FLIGHT_TIMEOUT_MS = Number(process.env.AGENT_FLIGHT_TIMEOUT_MS) || 18000; // a live search may retry once
@@ -43,10 +46,8 @@ const systemPrompt = (today) =>
     'If a search finds nothing or fails, say so and suggest another date or airport. Do not invent hotel or ' +
     'activity prices, opening hours or booking details.';
 
-const AIRPORT = /^[A-Za-z]{3}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-// The model's arguments, checked before anything is called with them.
+// The model's arguments, checked with the zod schema (schemas.js) before anything is called with them.
+// An invalid call is not run: the model gets the problem back as the tool result and can correct itself.
 function readArgs(raw) {
     let args;
     try {
@@ -54,19 +55,12 @@ function readArgs(raw) {
     } catch {
         return { error: 'arguments are not valid JSON' };
     }
-    const origin = String(args.origin || '').trim();
-    const destination = String(args.destination || '').trim();
-    if (!AIRPORT.test(origin) || !AIRPORT.test(destination)) return { error: 'origin and destination must be 3-letter IATA codes' };
-    const query = { origin: origin.toUpperCase(), destination: destination.toUpperCase(), sort: 'price', order: 'asc', limit: String(FLIGHTS_PER_RESULT) };
-    if (args.departDate !== undefined && args.departDate !== null && args.departDate !== '') {
-        if (!DATE.test(String(args.departDate))) return { error: 'departDate must be YYYY-MM-DD' };
-        query.departDate = String(args.departDate);
-    }
-    if (args.maxPrice !== undefined && args.maxPrice !== null) {
-        const price = Number(args.maxPrice);
-        if (!Number.isFinite(price) || price <= 0) return { error: 'maxPrice must be a positive number' };
-        query.maxPrice = String(price);
-    }
+    const parsed = SearchFlightsArgs.safeParse(args);
+    if (!parsed.success) return { error: parsed.error.issues.map((i) => i.message).join('; ') };
+    const { origin, destination, departDate, maxPrice } = parsed.data;
+    const query = { origin, destination, sort: 'price', order: 'asc', limit: String(FLIGHTS_PER_RESULT) };
+    if (departDate) query.departDate = departDate;
+    if (maxPrice) query.maxPrice = String(maxPrice);
     return { query };
 }
 
@@ -113,16 +107,33 @@ async function runAgent({ prompt, complete, flightServiceUrl, fetchImpl = fetch,
     const steps = [];
     const found = new Map(); // flight id -> row
     let callsLeft = MAX_TOOL_CALLS;
+    let retried = false;
 
-    // At most one model turn per allowed call, plus the final answer.
-    for (let turn = 0; turn <= MAX_TOOL_CALLS; turn += 1) {
-        const canSearch = callsLeft > 0 && Date.now() - started < TIME_BUDGET_MS - FLIGHT_TIMEOUT_MS;
+    // At most one model turn per allowed call, plus the final answer (plus one retry if that answer is unusable).
+    for (let turnsLeft = MAX_TOOL_CALLS + 1; turnsLeft > 0; turnsLeft -= 1) {
+        const canSearch = !retried && callsLeft > 0 && Date.now() - started < TIME_BUDGET_MS - FLIGHT_TIMEOUT_MS;
         const message = await complete({ messages, tools: TOOLS, tool_choice: canSearch ? 'auto' : 'none' });
         const calls = message.tool_calls || [];
         if (!calls.length) {
-            const content = (message.content || '').trim();
-            const flights = [...found.values()].sort((a, b) => Number(a.price) - Number(b.price)).slice(0, MAX_FLIGHTS_SHOWN);
-            return { content, steps, flights };
+            // The final answer must pass its schema (not empty, not huge). If it does not, ask once more.
+            const answer = FinalAnswer.safeParse(message.content);
+            if (answer.success) {
+                if (retried) aiMetrics.recordValidation('recovered');
+                const flights = [...found.values()].sort((a, b) => Number(a.price) - Number(b.price)).slice(0, MAX_FLIGHTS_SHOWN);
+                return { content: answer.data, steps, flights };
+            }
+            const problems = describeIssues(answer.error, 'answer');
+            aiMetrics.recordValidation('invalid');
+            log.warn(`[agent] final answer failed validation: ${problems.join('; ')}${retried ? '' : ' (asking once more)'}`);
+            if (retried) throw new Error(`the model gave no usable answer after a retry (${problems.join('; ')})`);
+            retried = true;
+            aiMetrics.recordValidation('retried');
+            turnsLeft += 1; // the retry is an extra turn, not one of the tool turns
+            messages.push(
+                { role: 'assistant', content: String(message.content ?? '') },
+                { role: 'user', content: `Your reply did not pass validation (${problems.join('; ')}). Answer the traveler now in plain text, under 150 words.` },
+            );
+            continue;
         }
 
         messages.push({ role: 'assistant', content: message.content || '', tool_calls: calls });

@@ -662,6 +662,8 @@ type AiUsage {
   p95Ms: Float
   modelCalls: AiModelCalls!
   tokens: AiTokens!
+  "Model output checked against its zod schema (null from an older LLM Service)"
+  validation: AiValidation
   features: [AiFeatureUsage!]!
   "Requests, failures (failed or fallback) and tokens per bucket, oldest first"
   series: [AiPoint!]!
@@ -687,6 +689,16 @@ type AiModelCalls {
   rateLimited: Int!
   timeout: Int!
   other: Int!
+}
+
+"Model output that failed its schema, and the one retry the service then makes"
+type AiValidation {
+  "Replies that failed validation"
+  invalid: Int!
+  "Times the model was asked once more, with the problems listed"
+  retried: Int!
+  "Retries whose answer passed"
+  recovered: Int!
 }
 
 type AiTokens {

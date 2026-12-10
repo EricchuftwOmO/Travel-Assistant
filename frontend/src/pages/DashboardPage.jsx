@@ -233,6 +233,13 @@ function AiSection({ ai, aiError, bucketSeconds }) {
 
       <h3 className="dash-subhead">How requests were answered</h3>
       <OutcomeBar outcomes={ai.outcomes} total={ai.requests} />
+      {ai.validation && (
+        <p className="muted small validation-line">
+          <strong>Output validation (zod):</strong> {num.format(ai.validation.invalid)} invalid{' '}
+          {ai.validation.invalid === 1 ? 'reply' : 'replies'} · {num.format(ai.validation.retried)} retried ·{' '}
+          {num.format(ai.validation.recovered)} fixed by the retry
+        </p>
+      )}
 
       <h3 className="dash-subhead">Tokens per {bucketSeconds} seconds</h3>
       <ColumnChart

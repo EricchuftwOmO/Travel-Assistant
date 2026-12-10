@@ -60,7 +60,7 @@ const TRIP = { id: 1, ownerId: 7, title: 'Japan Trip', destination: 'Tokyo', sta
 const OUTCOMES = { llm: 2, stub: 0, fallback: 1, failed: 0 };
 const AI_USAGE = { since: '2026-12-09T00:00:00.000Z', model: 'openai/gpt-oss-20b', bucketSeconds: 10, requests: 3, outcomes: OUTCOMES,
     avgMs: 1500, p95Ms: 2400, modelCalls: { total: 4, failed: 1, rate_limited: 1, timeout: 0, other: 0 },
-    tokens: { prompt: 900, completion: 300, total: 1200 },
+    tokens: { prompt: 900, completion: 300, total: 1200 }, validation: { invalid: 2, retried: 2, recovered: 1 },
     features: [{ feature: 'advice', requests: 2, outcomes: OUTCOMES, avgMs: 1800, tokens: 1000 }],
     series: [{ t: '2026-12-09T00:00:00.000Z', requests: 3, failures: 1, tokens: 1200 }] };
 
@@ -588,7 +588,7 @@ test('metrics: admins only, counts the calls to each service and adds the AI usa
     const { data, errors } = await gql(`{ metrics {
         bucketSeconds windowSeconds
         services { name label requests errors errorRate totalClientErrors series { requests } }
-        ai { model requests outcomes { llm fallback } modelCalls { total rateLimited } tokens { total } features { feature tokens } }
+        ai { model requests outcomes { llm fallback } modelCalls { total rateLimited } tokens { total } validation { invalid retried recovered } features { feature tokens } }
         aiError
     } }`, { as: adminToken });
     assert.equal(errors, undefined);
@@ -605,5 +605,6 @@ test('metrics: admins only, counts the calls to each service and adds the AI usa
     assert.equal(m.aiError, null);
     assert.deepEqual(m.ai.modelCalls, { total: 4, rateLimited: 1 });
     assert.equal(m.ai.tokens.total, 1200);
+    assert.deepEqual(m.ai.validation, { invalid: 2, retried: 2, recovered: 1 });
     assert.deepEqual(m.ai.features, [{ feature: 'advice', tokens: 1000 }]);
 });

@@ -120,3 +120,41 @@ test('generateAdvice saves the steps and flights as JSON with the answer', async
     assert.equal(JSON.parse(advice.flights)[0].flight_number, 'AS 2262');
     assert.equal(JSON.parse(advice.tool_steps)[0].tool, 'search_flights');
 });
+
+// ---------- zod validation and the one retry ----------
+
+test('an empty final answer is retried once, without tools; the second answer is used', async () => {
+    const model = scriptedModel([{ content: '   ' }, { content: 'Pack layers for Tokyo in winter.' }]);
+    const service = fakeFlightService();
+    const result = await runAgent({ prompt: 'What to pack?', complete: model.complete, flightServiceUrl: 'http://flights:3004', fetchImpl: service.fetchImpl, now: NOW, log: quiet });
+    assert.equal(result.content, 'Pack layers for Tokyo in winter.');
+    assert.equal(model.sent.length, 2);
+    assert.equal(model.sent[1].tool_choice, 'none');
+    assert.match(model.sent[1].messages.at(-1).content, /did not pass validation \(answer: is empty\)/);
+});
+
+test('two unusable final answers: the chain fails (the service then answers 502 LLM_UNAVAILABLE)', async () => {
+    const model = scriptedModel([{ content: '' }, { content: null }]);
+    await assert.rejects(
+        runAgent({ prompt: 'Hi', complete: model.complete, flightServiceUrl: 'http://flights:3004', fetchImpl: fakeFlightService().fetchImpl, now: NOW, log: quiet }),
+        /no usable answer after a retry/,
+    );
+    assert.equal(model.sent.length, 2);
+    await assert.rejects(
+        generateAdvice({ topic: 'general', prompt: 'Hi' }, { complete: scriptedModel([{ content: '' }, { content: '' }]).complete }),
+        (err) => err.status === 502 && err.code === 'LLM_UNAVAILABLE',
+    );
+});
+
+test('search_flights arguments that fail the schema are not run; the model gets the problems back', async () => {
+    const model = scriptedModel([
+        { content: '', tool_calls: [toolCall('c1', { origin: 'Seattle', destination: 'NRT', maxPrice: -5 })] },
+        { content: 'Which airport do you fly from?' },
+    ]);
+    const service = fakeFlightService();
+    const result = await runAgent({ prompt: 'Flights to Tokyo', complete: model.complete, flightServiceUrl: 'http://flights:3004', fetchImpl: service.fetchImpl, now: NOW, log: quiet });
+    assert.equal(service.urls.length, 0);
+    const toolReply = JSON.parse(model.sent[1].messages.at(-1).content);
+    assert.match(toolReply.error, /origin must be a 3-letter IATA code; maxPrice must be a positive number/);
+    assert.match(result.steps[0].summary, /Search not run/);
+});

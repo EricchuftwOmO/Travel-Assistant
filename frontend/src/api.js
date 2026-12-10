@@ -331,6 +331,7 @@ export const metricsApi = {
             outcomes { ${OUTCOME_FIELDS} }
             modelCalls { total failed rateLimited timeout other }
             tokens { prompt completion total }
+            validation { invalid retried recovered }
             features { feature requests avgMs tokens outcomes { ${OUTCOME_FIELDS} } }
             series { t requests failures tokens }
           }

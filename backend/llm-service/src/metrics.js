@@ -8,6 +8,8 @@
 //       failed   the model failed and there was nothing to fall back to (advice: 502)
 //   - model calls: every call to Groq (one question can make several while the agent searches flights),
 //     with its latency, tokens and, when it failed, why (rate_limited, timeout, other).
+//   - validation: model output that failed its zod schema (invalid), how often the model was asked again
+//     (retried), and how often that second answer passed (recovered).
 
 const { isMockMode } = require('./mock');
 
@@ -41,6 +43,7 @@ function createAiMetrics({ now = Date.now } = {}) {
     const features = new Map(FEATURES.map((f) => [f, emptyFeature()]));
     const calls = { total: 0, failed: 0, rate_limited: 0, timeout: 0, other: 0 };
     const tokens = { prompt: 0, completion: 0, total: 0 };
+    const validation = { invalid: 0, retried: 0, recovered: 0 };
     const buckets = new Map(); // bucket number -> { requests, failures, tokens }
     const latencies = [];
 
@@ -83,6 +86,10 @@ function createAiMetrics({ now = Date.now } = {}) {
         bucket().tokens += total;
     }
 
+    function recordValidation(kind) {
+        if (kind in validation) validation[kind] += 1;
+    }
+
     // Runs one Groq call and records it. Returns or throws what the call does.
     async function modelCall(feature, call) {
         try {
@@ -116,6 +123,7 @@ function createAiMetrics({ now = Date.now } = {}) {
             p95Ms: round1(percentile(latencies, 95)),
             modelCalls: { ...calls },
             tokens: { ...tokens },
+            validation: { ...validation },
             features: FEATURES.map((name) => {
                 const f = features.get(name);
                 return {
@@ -130,7 +138,7 @@ function createAiMetrics({ now = Date.now } = {}) {
         };
     }
 
-    return { recordRequest, recordModelCall, modelCall, snapshot };
+    return { recordRequest, recordModelCall, recordValidation, modelCall, snapshot };
 }
 
 // The service's one recorder.

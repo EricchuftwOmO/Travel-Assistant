@@ -3,7 +3,9 @@
 //   2. trip-service  GET /api/trips/:id, /itineraries, days   the trip, its flights and its plan
 //   3. the code checks the plan itself (activities before the flight lands, empty days, ...)
 //   4. Groq, called once with NO tools, returns JSON notes
-//   5. the code checks that JSON (categories, days and item ids must match the trip) and keeps its own findings
+//   5. the code validates that JSON with a zod schema (schemas.js) and against the trip (days and item ids must exist);
+//      if nothing usable is left or most notes fail, it asks the model ONCE more with the problems listed,
+//      then keeps its own findings
 // In mock mode (AI_MOCK=true, or no key), or when the model fails or answers badly, the notes come from rules over the
 // same data (source "stub").
 // Nothing is written anywhere: the notes are only shown.
@@ -13,13 +15,12 @@ const Groq = require('groq-sdk');
 const { aiMetrics } = require('./metrics');
 const { isMockMode } = require('./mock');
 const { HttpError, badRequest, notFound } = require('./errors');
+const { CATEGORIES, PRIORITIES, checkModelNotes } = require('./schemas');
 
 const MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
 const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS) || 5000;
 const MODEL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 30000;
 
-const CATEGORIES = ['entry', 'culture', 'weather', 'money', 'transport', 'electricity', 'health', 'safety', 'itinerary'];
-const PRIORITIES = ['high', 'medium', 'low'];
 const MAX_MODEL_NOTES = 10; // the code's own findings come on top (at most 7)
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -211,36 +212,12 @@ const groqJson = () => {
     };
 };
 
-// ---------- Step 5: check the model's JSON ----------
+// ---------- Step 5: check the model's JSON (zod, see schemas.js) ----------
 
-const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, max) : null);
 const sortNotes = (notes) => [...notes].sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority));
 
-// Keeps the notes that fit the format and the trip; returns null when nothing usable is left.
-function cleanNotes(answer, facts) {
-    if (!answer || typeof answer !== 'object' || !Array.isArray(answer.notes)) return null;
-    const itemDay = new Map(facts.plan.flatMap((d) => d.items.map((i) => [i.item_id, d.day])));
-    const notes = [];
-    for (const raw of answer.notes) {
-        if (!raw || typeof raw !== 'object') continue;
-        const category = typeof raw.category === 'string' ? raw.category.toLowerCase().trim() : '';
-        const title = text(raw.title, 80);
-        const detail = text(raw.detail, 400);
-        if (!CATEGORIES.includes(category) || !title || !detail) continue;
-        const priority = PRIORITIES.includes(raw.priority) ? raw.priority : 'medium';
-
-        // A day or place must be one of this trip's, so the model cannot point at something that is not there.
-        let day = raw.day == null ? null : positiveInt(raw.day);
-        let itemId = raw.item_id == null ? null : positiveInt(raw.item_id);
-        if (raw.day != null && (!day || day > facts.plan.length)) continue;
-        if (raw.item_id != null) {
-            if (!itemId || !itemDay.has(itemId)) continue;
-            day = itemDay.get(itemId);
-        }
-        notes.push({ category, priority, title, detail, day, item_id: itemId });
-    }
-    return notes.length ? notes : null;
-}
+// The notes from an already-parsed answer that pass the schema and fit the trip, or null when none do.
+const cleanNotes = (answer, facts) => checkModelNotes(answer, facts).notes;
 
 // The model's notes (at most MAX_MODEL_NOTES) plus all of the code's own findings (the model is told not to
 // repeat them). Neither pushes the other out.
@@ -250,23 +227,50 @@ function mergeNotes(modelNotes, facts) {
     return sortNotes(notes);
 }
 
-async function askModel(facts, complete) {
-    let raw;
-    try {
-        raw = await complete([
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: JSON.stringify(facts) },
-        ]);
-    } catch (err) {
-        console.error(`[notes] model call failed: ${err.message}`);
-        return null;
+// Steps 4 and 5. Returns the checked notes, or null (then the rules answer).
+// A reply fails validation when nothing usable is left, or when more notes were dropped than kept (incomplete).
+// Such a reply is sent back ONCE with its problems; of the two replies, the one with more valid notes is used.
+// A failed call (timeout, 429, down) is not retried here.
+const MAX_ATTEMPTS = 2;
+
+async function askModel(facts, complete, log = console) {
+    const messages = [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: JSON.stringify(facts) },
+    ];
+    let best = null; // the valid notes of an earlier, incomplete reply
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+        let raw;
+        try {
+            raw = await complete(messages);
+        } catch (err) {
+            log.error(`[notes] attempt ${attempt}: model call failed: ${err.message}`);
+            return best;
+        }
+        const { notes, problems, dropped } = checkModelNotes(raw, facts);
+        const valid = notes !== null && dropped <= notes.length;
+        if (notes && (!best || notes.length > best.length)) best = notes;
+        if (valid) {
+            if (attempt > 1) aiMetrics.recordValidation('recovered');
+            if (dropped) log.warn(`[notes] attempt ${attempt}: kept ${notes.length}, dropped ${dropped} bad note(s): ${problems.slice(0, 5).join('; ')}`);
+            else log.log(`[notes] attempt ${attempt}: ${notes.length} notes passed validation`);
+            return best;
+        }
+        aiMetrics.recordValidation('invalid');
+        log.warn(`[notes] attempt ${attempt}: model output failed validation (${notes ? `kept ${notes.length}, dropped ${dropped}` : 'nothing usable'}): ${problems.slice(0, 5).join('; ')}`);
+        if (attempt === MAX_ATTEMPTS) break;
+
+        aiMetrics.recordValidation('retried');
+        messages.push(
+            { role: 'assistant', content: String(raw ?? '').slice(0, 4000) },
+            {
+                role: 'user',
+                content: `Your reply did not pass validation: ${problems.slice(0, 8).join('; ')}. ` +
+                    'Reply again with JSON only, exactly in the required form, using only days and item ids from "plan".',
+            },
+        );
     }
-    try {
-        return cleanNotes(JSON.parse(raw), facts);
-    } catch {
-        console.error('[notes] the model did not answer with JSON');
-        return null;
-    }
+    return best;
 }
 
 // ---------- The route ----------
@@ -316,4 +320,4 @@ function notesRouter({
     return router;
 }
 
-module.exports = { notesRouter, buildFacts, ruleNotes, planNotes, cleanNotes, mergeNotes, CATEGORIES };
+module.exports = { notesRouter, buildFacts, ruleNotes, planNotes, cleanNotes, mergeNotes, askModel, CATEGORIES };
