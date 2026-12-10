@@ -1,0 +1,70 @@
+# User service: accounts, login (issues and checks JWTs), Google sign-in, profiles. Database user_db.
+# Internal only (ClusterIP): other services call it by this name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: travel-assistant
+  labels: { app: user-service }
+spec:
+  type: ClusterIP
+  selector: { app: user-service }
+  ports:
+    - port: 3009
+      targetPort: 3009
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  namespace: travel-assistant
+  labels: { app: user-service }
+spec:
+  replicas: 1 # 1 replica: it creates and seeds its database on first start, which two copies at once could do twice
+  selector:
+    matchLabels: { app: user-service }
+  template:
+    metadata:
+      labels: { app: user-service }
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+      containers:
+        - name: user-service
+          image: travel-assistant/user-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3009
+          envFrom:
+            - configMapRef: { name: app-config }
+          env:
+            - name: PORT
+              value: "3009"
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_PASSWORD } }
+            # Built from the two Secret values above, so the password is never in the ConfigMap
+            - name: DATABASE_URL
+              value: postgres://$(DB_USER):$(DB_PASSWORD)@postgres:5432/user_db
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: app-secrets, key: JWT_SECRET } }
+            - name: GOOGLE_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: app-secrets, key: GOOGLE_CLIENT_ID, optional: true } }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3009 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 3009 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 3

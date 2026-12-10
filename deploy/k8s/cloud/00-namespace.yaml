@@ -1,0 +1,6 @@
+# Everything for the Travel Assistant lives in one namespace.
+# Cloud cluster: GKE Autopilot.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: travel-assistant

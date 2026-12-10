@@ -36,7 +36,7 @@ To work on the frontend with hot reload instead: `cd frontend && npm install && 
 `GET /api/health` returns 503 "degraded" on purpose: the Budget service is planned, not built yet.
 
 Stop with `docker compose down` (keeps data) or `docker compose down -v` (back to sample data).
-Ports and environment variables: [`deploy/DEPLOY.md`](deploy/DEPLOY.md).
+Ports and environment variables: [`deploy/DEPLOY.md`](deploy/DEPLOY.md). Kubernetes: see below.
 
 **Optional:** `cp .env.example .env` and set `GROQ_API_KEY` for real model answers. Without it (or with `AI_MOCK=true`)
 the LLM service runs in mock mode: the assistant gives realistic sample answers (`"source": "stub"`) and still searches
@@ -48,6 +48,48 @@ future date. Then: `docker compose up -d flight-service`. Without it, Flight Sea
 **Optional:** set `GOOGLE_PLACES_API_KEY` (a Google Cloud key with **Places API (New)** and **Maps JavaScript API**
 enabled) to pick places on a Google map in Add place. Then rebuild: `docker compose up --build -d trip-service frontend`.
 Without it, Add place uses the sample place list.
+
+## Run on Kubernetes
+
+Manifests for every component are in [`deploy/k8s/local`](deploy/k8s/local) (Docker Desktop Kubernetes; minikube or kind
+work after loading the images) and [`deploy/k8s/cloud`](deploy/k8s/cloud) (GKE Autopilot, see
+[`deploy/deploy.txt`](deploy/deploy.txt)). Needs `kubectl` and a running cluster. Stop Compose first
+(`docker compose stop`), since both use ports 5173 and 8080.
+
+```powershell
+powershell -File deploy\k8s\build-images.ps1      # 9 images: travel-assistant/<service>:1.0
+powershell -File deploy\k8s\create-secrets.ps1    # Secrets from .env (keys and passwords never go in Git)
+kubectl apply -f deploy/k8s/local
+kubectl -n travel-assistant get pods             # wait until all 13 are Running and 1/1 (about 30 s)
+```
+
+On macOS/Linux (or Git Bash) use `sh deploy/k8s/build-images.sh` and `sh deploy/k8s/create-secrets.sh`.
+Then open **http://localhost:5173** (the frontend; its nginx forwards `/api` and `/graphql` to the gateway). The gateway
+is also on http://localhost:8080 for Postman and GraphiQL. Every other service is internal (`ClusterIP`) and is reached
+by its Service name, e.g. `http://trip-service:3001`.
+
+| What | How |
+|---|---|
+| Settings | ConfigMap `app-config` (service URLs, `AI_MOCK`, model, cache) |
+| Keys and passwords | Secrets `app-secrets` (JWT, Groq, SerpApi, Google Places, Google client ID) and `db-credentials`, made by `create-secrets` from `.env`; empty keys turn that feature off |
+| Replicas | gateway and frontend 2 (stateless); services with a database 1, since each creates and seeds its database on first start |
+| Health | readiness and liveness probes on `/health` for every service; `pg_isready` and `redis-cli ping` for the data stores |
+| Resources | CPU and memory requests and limits on every container |
+| Start order | services wait for PostgreSQL in an init container, so they start without crash loops |
+| Data | PostgreSQL is a StatefulSet with a 1 GiB volume (its own sample data, separate from Compose) |
+
+Useful commands:
+
+```sh
+kubectl -n travel-assistant get pods,svc
+kubectl -n travel-assistant logs deploy/llm-service             # agent steps with their times
+kubectl -n travel-assistant delete pod -l app=gateway --wait=false   # self-healing: new Pods start at once
+kubectl -n travel-assistant patch configmap app-config --type merge -p '{"data":{"AI_MOCK":"true"}}'
+kubectl -n travel-assistant rollout restart deploy/llm-service  # pick up a changed setting or Secret
+kubectl delete namespace travel-assistant                       # remove everything (data too)
+```
+
+After changing code, rebuild the images and run `kubectl -n travel-assistant rollout restart deploy/<service>`.
 
 ## Try it
 
@@ -120,7 +162,7 @@ backend/        gateway, user-service, trip-service, flight/hotel/car-rental/act
 docker-compose.yml
 data/           SQL exports of the six databases
 tests/          Postman collection and environment (import into Postman)
-deploy/         deployment guide and a reference Dockerfile
+deploy/         k8s/local and k8s/cloud manifests, build and Secret scripts, deploy.txt (GKE), DEPLOY.md
 docs/ARCHITECTURE.md
 ```
 

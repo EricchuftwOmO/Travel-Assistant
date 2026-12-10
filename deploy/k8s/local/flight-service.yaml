@@ -1,0 +1,67 @@
+# Flight service: stored catalog plus live Google Flights prices through SerpApi (timeout, retry, catalog fallback). Database flight_db.
+# Internal only (ClusterIP): other services call it by this name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: flight-service
+  namespace: travel-assistant
+  labels: { app: flight-service }
+spec:
+  type: ClusterIP
+  selector: { app: flight-service }
+  ports:
+    - port: 3004
+      targetPort: 3004
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flight-service
+  namespace: travel-assistant
+  labels: { app: flight-service }
+spec:
+  replicas: 1 # 1 replica: it creates and seeds its database on first start, which two copies at once could do twice
+  selector:
+    matchLabels: { app: flight-service }
+  template:
+    metadata:
+      labels: { app: flight-service }
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+      containers:
+        - name: flight-service
+          image: travel-assistant/flight-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3004
+          envFrom:
+            - configMapRef: { name: app-config }
+          env:
+            - name: PORT
+              value: "3004"
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-credentials, key: DB_PASSWORD } }
+            - name: DB_NAME
+              value: flight_db
+            - name: SERPAPI_API_KEY
+              valueFrom: { secretKeyRef: { name: app-secrets, key: SERPAPI_API_KEY, optional: true } }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3004 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 3004 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 3

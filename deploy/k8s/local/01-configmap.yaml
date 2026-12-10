@@ -1,0 +1,25 @@
+# Settings shared by the services (no secrets here: keys and passwords are in the Secrets made by
+# deploy/k8s/create-secrets.*). Every service reaches the others by their Kubernetes Service names.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: travel-assistant
+data:
+  # Service addresses inside the cluster (Service name + port)
+  USER_SERVICE_URL: http://user-service:3009
+  TRIP_SERVICE_URL: http://trip-service:3001
+  FLIGHT_SERVICE_URL: http://flight-service:3004
+  HOTEL_SERVICE_URL: http://hotel-service:3005
+  CAR_RENTAL_SERVICE_URL: http://car-rental-service:3006
+  SEARCH_SERVICE_URL: http://activity-service:3007
+  LLM_SERVICE_URL: http://llm-service:3008
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  REDIS_URL: redis://redis:6379
+  CACHE_TTL_SECONDS: "60"
+  # The frontend calls the gateway through its own nginx (same origin), so CORS is only for local tools
+  CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+  # AI: "true" = realistic sample answers without calling the model (also used when there is no GROQ_API_KEY)
+  AI_MOCK: "false"
+  LLM_MODEL: openai/gpt-oss-20b
