@@ -118,10 +118,12 @@ curl -X POST http://localhost:8080/api/auth/login -H "Content-Type: application/
 | Hotels | `/api/hotels` | `city`, `country`, `minStars`, `maxPrice`, `available` |
 | Car rentals | `/api/car-rentals` | `city`, `carType`, `minSeats`, `maxPrice`, `available` |
 | Activities | `/api/activities` | `city`, `category`, `maxPrice`, `q` |
-| Advice | `/api/advice` | `userId`, `tripId`, `topic` |
+| Advice (your own only) | `/api/advice` | `tripId`, `topic` |
 
 Flights, hotels, car rentals, activities and advice support `GET`, `POST`, `GET/PUT/PATCH/DELETE /{id}`, plus
 `sort`, `order`, `limit`, `offset`. Errors look like `{ "error": { "code", "message", "details" } }`.
+Advice belongs to the signed-in user: the gateway sends the caller's id (from the token) as `X-User-Id`, the
+LLM service sets `user_id` from it, and another user's advice answers 404 (a body naming another `user_id` is 403).
 
 ```sh
 # GraphQL: who am I?
@@ -139,12 +141,12 @@ curl -X POST http://localhost:8080/api/advice/trip-notes -H "Authorization: Bear
 ## Test
 
 ```sh
-# Postman collection (needs the stack running): 78 requests, 162 assertions (Google cases pass with or without a key)
+# Postman collection (needs the stack running): 80 requests (Google cases pass with or without a key)
 npx newman run tests/Travel-Assistant.postman_collection.json -e tests/local.postman_environment.json
 
 # Unit tests (Node 22+, no database needed)
-(cd backend/gateway && npm install && npm test)        # 42 tests
-(cd backend/llm-service && npm install && npm test)    # 13 tests
+(cd backend/gateway && npm install && npm test)        # 47 tests
+(cd backend/llm-service && npm install && npm test)    # 53 tests
 (cd backend/user-service && npm install && npm test)   # REST routes, Google sign-in and profile validation
 (cd backend/trip-service && npm install && npm test)   # 7 tests (Google Places client, fetch mocked)
 ```

@@ -166,7 +166,7 @@ sequenceDiagram
     participant P as PostgreSQL (llm_db)
 
     C->>G: GraphQL askAdvice(tripId, topic, prompt) + Bearer JWT
-    G->>L: POST /api/advice { user_id from the token, trip_id, topic, prompt }
+    G->>L: POST /api/advice + X-User-Id = the caller { trip_id, topic, prompt }
     alt "content" was sent (REST only)
         L->>P: INSERT (source = user)
     else mock mode (AI_MOCK=true or no GROQ_API_KEY)
@@ -327,7 +327,8 @@ erDiagram
 
 The tables are deliberately separate databases with no foreign keys between them (each also has `created_at`).
 `ADVICE.user_id` and `ADVICE.trip_id` point at users and trips owned by other services,
-so they are plain values, not enforced references.
+so they are plain values, not enforced references. The LLM service sets `ADVICE.user_id` from the gateway's
+`X-User-Id` header and only lets that user read, change or delete the row (another user's row is 404).
 
 `user_db` (user service):
 

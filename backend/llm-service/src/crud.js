@@ -1,7 +1,7 @@
 // Generic CRUD routes, table and validation built from src/resource.js.
 
 const express = require('express');
-const { badRequest, notFound } = require('./errors');
+const { HttpError, badRequest, notFound } = require('./errors');
 
 const SQL_TYPES = {
     string: 'TEXT', text: 'TEXT', enum: 'TEXT', integer: 'INTEGER',
@@ -125,10 +125,36 @@ function parseIntQuery(query, name, { min, max, fallback }) {
     return n;
 }
 
-function buildWhere(resource, query) {
+// ---------- Ownership (resource.owner = { field, header }) ----------
+// Every row belongs to one user. The gateway checks the caller's token and sends the user's id in the header;
+// the id never comes from the client. A caller only sees, changes and deletes its own rows, and another
+// user's row answers 404, the same as a row that does not exist.
+
+// The caller's id from the header, or null for a resource without an owner. Throws 401 without one.
+function callerOf(resource, req) {
+    if (!resource.owner) return null;
+    const id = String(req.get(resource.owner.header) ?? '').trim();
+    if (!/^[1-9]\d*$/.test(id)) {
+        throw new HttpError(401, 'UNAUTHORIZED', `A signed-in user is required (${resource.owner.header} comes from the API gateway)`);
+    }
+    return id;
+}
+
+// The owner field is set from the caller. A body that names someone else is refused (403), not quietly changed.
+function ownBody(resource, body, caller, mode) {
+    if (!caller || body === null || typeof body !== 'object' || Array.isArray(body)) return body;
+    const field = resource.owner.field;
+    if (body[field] !== undefined && String(body[field]) !== caller) {
+        throw new HttpError(403, 'FORBIDDEN', `"${field}" is set from your login; leave it out or send your own id`);
+    }
+    return mode === 'patch' ? body : { ...body, [field]: caller };
+}
+
+function buildWhere(resource, query, caller) {
     const clauses = [];
     const params = [];
     for (const filter of resource.filters || []) {
+        if (caller && filter.column === resource.owner.field) continue; // always the caller's own rows (below)
         const raw = query[filter.param];
         if (raw === undefined) continue;
 
@@ -158,6 +184,10 @@ function buildWhere(resource, query) {
             date: `${col}::date = ${p}::date`,
         }[filter.op]);
     }
+    if (caller) {
+        params.push(caller);
+        clauses.push(`${resource.owner.field} = $${params.length}`);
+    }
     return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params };
 }
 
@@ -166,27 +196,33 @@ function createCrudRouter(resource, pool, cache, hooks = {}) {
     const router = express.Router();
     const sortable = ['id', ...(resource.sortable || [])];
 
+    // The cache key includes the caller, so one user's cached answer is never sent to another.
     const cached = (handler) => async (req, res) => {
-        const hit = await cache.get(req.originalUrl);
+        const caller = callerOf(resource, req);
+        const key = caller ? `${req.originalUrl}#user=${caller}` : req.originalUrl;
+        const hit = await cache.get(key);
         if (hit) {
             res.set('X-Cache', 'HIT');
             if (hit.total !== undefined) res.set('X-Total-Count', String(hit.total));
             return res.status(200).json(hit);
         }
         res.set('X-Cache', 'MISS');
-        const body = await handler(req, res);
-        await cache.set(req.originalUrl, body);
+        const body = await handler(req, caller, res);
+        await cache.set(key, body);
         res.status(200).json(body);
     };
 
-    async function findOrFail(id) {
-        const { rows } = await pool.query(`SELECT * FROM ${resource.table} WHERE id = $1`, [id]);
+    // The row, or 404. With an owner, another user's row is "not found" too.
+    async function findOrFail(id, caller) {
+        const { rows } = caller
+            ? await pool.query(`SELECT * FROM ${resource.table} WHERE id = $1 AND ${resource.owner.field} = $2`, [id, caller])
+            : await pool.query(`SELECT * FROM ${resource.table} WHERE id = $1`, [id]);
         if (!rows[0]) throw notFound(`${resource.name} ${id} not found`);
         return rows[0];
     }
 
-    router.get('/', cached(async (req, res) => {
-        const { where, params } = buildWhere(resource, req.query);
+    router.get('/', cached(async (req, caller, res) => {
+        const { where, params } = buildWhere(resource, req.query, caller);
         const sort = req.query.sort ?? 'id';
         if (!sortable.includes(sort)) throw badRequest(`Query parameter 'sort' must be one of: ${sortable.join(', ')}`);
         const order = req.query.order ?? 'asc';
@@ -202,10 +238,11 @@ function createCrudRouter(resource, pool, cache, hooks = {}) {
         return { count: rows.length, total, data: rows };
     }));
 
-    router.get('/:id', cached(async (req) => findOrFail(parseId(req.params.id))));
+    router.get('/:id', cached(async (req, caller) => findOrFail(parseId(req.params.id), caller)));
 
     router.post('/', async (req, res) => {
-        const values = validateBody(resource, req.body, 'create');
+        const caller = callerOf(resource, req);
+        const values = validateBody(resource, ownBody(resource, req.body, caller, 'create'), 'create');
         if (hooks.beforeCreate) await hooks.beforeCreate(values);
         const row = await insert(pool, resource, values);
         await cache.clear();
@@ -213,9 +250,10 @@ function createCrudRouter(resource, pool, cache, hooks = {}) {
     });
 
     async function update(req, res, mode) {
+        const caller = callerOf(resource, req);
         const id = parseId(req.params.id);
-        await findOrFail(id);
-        const values = validateBody(resource, req.body, mode);
+        await findOrFail(id, caller);
+        const values = validateBody(resource, ownBody(resource, req.body, caller, mode), mode);
         const names = Object.keys(values);
         const sets = names.map((name, i) => `${name} = $${i + 1}`).join(', ');
         const { rows } = await pool.query(
@@ -228,8 +266,11 @@ function createCrudRouter(resource, pool, cache, hooks = {}) {
     router.patch('/:id', (req, res) => update(req, res, 'patch'));
 
     router.delete('/:id', async (req, res) => {
+        const caller = callerOf(resource, req);
         const id = parseId(req.params.id);
-        const { rowCount } = await pool.query(`DELETE FROM ${resource.table} WHERE id = $1`, [id]);
+        const { rowCount } = caller
+            ? await pool.query(`DELETE FROM ${resource.table} WHERE id = $1 AND ${resource.owner.field} = $2`, [id, caller])
+            : await pool.query(`DELETE FROM ${resource.table} WHERE id = $1`, [id]);
         if (!rowCount) throw notFound(`${resource.name} ${id} not found`);
         await cache.clear();
         res.status(204).end();

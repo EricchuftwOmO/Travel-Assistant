@@ -91,12 +91,12 @@ const resolvers = {
         locatePlace: (_p, { query, language }, ctx) =>
             asUser(ctx, 'trip', { path: '/api/places/locate', query: { q: query, language } }),
 
-        // Advice is stored per user. The caller's id comes from the user service, never from the client.
+        // Advice is stored per user. The caller's id comes from the user service, never from the client, and goes
+        // to the LLM service as X-User-Id; it returns only that user's advice.
         myAdvice: async (_p, { tripId, topic, limit }, ctx) => {
-            const userId = await requireUserId(ctx);
-            const body = await upstream(ctx, 'llm', {
+            const body = await asUser(ctx, 'llm', {
                 path: '/api/advice',
-                query: { userId, tripId, topic, sort: 'created_at', order: 'desc', limit },
+                query: { tripId, topic, sort: 'created_at', order: 'desc', limit },
             });
             return body?.data ?? [];
         },
@@ -201,15 +201,13 @@ const resolvers = {
             return true;
         },
 
-        askAdvice: async (_p, { tripId, topic, prompt }, ctx) => {
-            const userId = await requireUserId(ctx);
-            return upstream(ctx, 'llm', {
+        // The LLM service sets user_id from X-User-Id, and reads the trip as that user.
+        askAdvice: (_p, { tripId, topic, prompt }, ctx) =>
+            asUserMutation(ctx, 'llm', {
                 method: 'POST',
                 path: '/api/advice',
-                body: compact({ user_id: String(userId), trip_id: num(tripId), topic, prompt }),
-                notFound: 'error',
-            });
-        },
+                body: compact({ trip_id: num(tripId), topic, prompt }),
+            }),
 
         register: (_p, { input }, ctx) => signIn(ctx, '/api/auth/register', input),
         login: (_p, args, ctx) => signIn(ctx, '/api/auth/login', args),
