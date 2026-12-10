@@ -7,6 +7,8 @@ const path = require('node:path');
 const { createSchema, createYoga } = require('graphql-yoga');
 const { resolvers } = require('./resolvers');
 const { identityLoader } = require('./upstream');
+const { createLoaders } = require('./loaders');
+const { queryLimitsPlugin } = require('./queryLimits');
 
 // A query that never ran (it does not parse, or does not fit the schema) has errors and no `data` at all.
 // That is a client error: HTTP 400. A field that fails while running stays 200 with `errors`, as GraphQL expects.
@@ -23,7 +25,7 @@ const typeDefs = readFileSync(path.join(__dirname, 'schema.graphql'), 'utf8');
 function createGraphql(config) {
     return createYoga({
         schema: createSchema({ typeDefs, resolvers }),
-        plugins: [clientErrorStatus],
+        plugins: [clientErrorStatus, queryLimitsPlugin(config.graphqlLimits ?? { maxDepth: 6, maxFields: 300 })],
         graphqlEndpoint: '*',   // Express mounts this under both /graphql and /api/graphql
         graphiql: { title: 'Travel Assistant: GraphiQL' },
         landingPage: false,
@@ -31,7 +33,9 @@ function createGraphql(config) {
         logging: 'warn',
         context: ({ req }) => {
             const authorization = req.get('Authorization') || '';
-            return { config, requestId: req.id, authorization, identity: identityLoader(config, authorization, req.id) };
+            const ctx = { config, requestId: req.id, authorization, identity: identityLoader(config, authorization, req.id) };
+            ctx.loaders = createLoaders(ctx); // new per request: batching and caching never cross callers
+            return ctx;
         },
     });
 }

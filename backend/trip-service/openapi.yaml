@@ -147,6 +147,107 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+  /trips/flights:
+    get:
+      tags: [Trips]
+      summary: Flights of several trips in one request (batch read)
+      description: |
+        For the API gateway's DataLoader: a GraphQL query over a list of trips (for example
+        `myTrips { flights { ... } }`) makes this one request instead of one per trip.
+        Only trips the user may read (owned or shared) come back, in the order asked; any other id is
+        left out, so the answer never says whether that trip exists.
+      operationId: listFlightsForTrips
+      security:
+        - userIdHeader: []
+      parameters:
+        - $ref: '#/components/parameters/TripIds'
+      responses:
+        '200':
+          description: One entry per readable trip, each with its flights (possibly none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    tripId:
+                      type: integer
+                    flights:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/TripFlight'
+              example:
+                - tripId: 1
+                  flights: []
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /trips/itineraries:
+    get:
+      tags: [Itineraries]
+      summary: Days of several trips in one request, optionally with their places (batch read)
+      description: |
+        For the API gateway's DataLoaders: `Trip.itineraries` and `ItineraryDay.items` over many trips and days
+        are one request each instead of one per trip or day. With `include=items`, each day also has its places,
+        in visiting order. Only trips the user may read come back, in the order asked; any other id is left out.
+      operationId: listDaysForTrips
+      security:
+        - userIdHeader: []
+      parameters:
+        - $ref: '#/components/parameters/TripIds'
+        - name: include
+          in: query
+          required: false
+          description: "'items' adds each day's places"
+          schema:
+            type: string
+            enum: [items]
+      responses:
+        '200':
+          description: One entry per readable trip, each with its days in order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    tripId:
+                      type: integer
+                    days:
+                      type: array
+                      items:
+                        allOf:
+                          - $ref: '#/components/schemas/DaySummary'
+                          - type: object
+                            properties:
+                              items:
+                                type: array
+                                description: Only with include=items
+                                items:
+                                  $ref: '#/components/schemas/ItineraryItem'
+              example:
+                - tripId: 1
+                  days:
+                    - id: 1
+                      tripId: 1
+                      dayNumber: 1
+                      date: '2027-01-28'
+                      placeCount: 1
+                      items:
+                        - id: 1
+                          position: 1
+                          place: { id: 1, googlePlaceId: null, name: Senso-ji Temple, city: Tokyo, category: attraction }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /trips/{tripId}:
     parameters:
       - $ref: '#/components/parameters/TripId'
@@ -1217,6 +1318,15 @@ components:
       name: X-User-Id
       description: The signed-in user's id. The API gateway sets it after the user service accepts the token.
   parameters:
+    TripIds:
+      name: tripIds
+      in: query
+      required: true
+      description: Comma-separated trip ids, at most 100 (repeats are ignored)
+      schema:
+        type: string
+        pattern: '^\d+(,\d+)*$'
+      example: '1,2,3'
     TripId:
       name: tripId
       in: path

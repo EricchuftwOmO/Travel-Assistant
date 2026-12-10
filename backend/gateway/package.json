@@ -15,6 +15,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "dataloader": "^2.2.3",
     "express": "^5.3.0",
     "graphql": "^16.15.0",
     "graphql-yoga": "^6.1.0",

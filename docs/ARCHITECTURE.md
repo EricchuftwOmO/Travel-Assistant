@@ -460,3 +460,6 @@ Travel-Assistant/
 
 API reference: `backend/gateway/openapi.yaml` and each service's Swagger UI at `http://localhost:<port>/docs` (with `docker-compose.dev.yml`).
 GraphQL schema: `backend/gateway/src/graphql/schema.graphql` (21 queries, 23 mutations), with GraphiQL at `http://localhost:8080/graphql`.
+Nested lists are batched with DataLoader (`src/graphql/loaders.js`): flights, days and places for any number of trips are one
+Trip Service call each (`/api/trips/flights?tripIds=…`, `/api/trips/itineraries?tripIds=…&include=items`). Queries deeper than
+6 levels or larger than 300 fields are refused before they run (`src/graphql/queryLimits.js`).

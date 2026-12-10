@@ -148,7 +148,7 @@ npx newman run tests/Travel-Assistant.postman_collection.json -e tests/local.pos
 (cd backend/gateway && npm install && npm test)        # 47 tests
 (cd backend/llm-service && npm install && npm test)    # 53 tests
 (cd backend/user-service && npm install && npm test)   # REST routes, Google sign-in and profile validation
-(cd backend/trip-service && npm install && npm test)   # 7 tests (Google Places client, fetch mocked)
+(cd backend/trip-service && npm install && npm test)   # 24 tests (Google Places client, expenses, batch-read validators)
 ```
 
 ## Data

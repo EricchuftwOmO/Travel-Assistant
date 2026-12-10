@@ -35,6 +35,15 @@ const listFlights = async (tripId) => {
   return rows;
 };
 
+// The flights of several trips in one query (the caller checks the trips are readable).
+const listFlightsForTrips = async (tripIds) => {
+  const { rows } = await db.query(
+    `SELECT ${FLIGHT_COLUMNS} FROM trip_flights WHERE trip_id = ANY($1::int[]) ORDER BY trip_id, depart_at, id`,
+    [tripIds]
+  );
+  return rows;
+};
+
 const deleteFlight = async (tripId, id) => {
   const { rowCount } = await db.query('DELETE FROM trip_flights WHERE trip_id = $1 AND id = $2', [
     tripId,
@@ -43,4 +52,4 @@ const deleteFlight = async (tripId, id) => {
   return rowCount > 0;
 };
 
-module.exports = { addFlight, listFlights, deleteFlight };
+module.exports = { addFlight, listFlights, listFlightsForTrips, deleteFlight };

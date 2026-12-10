@@ -391,6 +391,103 @@ paths:
           $ref: "#/components/responses/UpstreamTimeout"
       security:
         - bearerAuth: []
+  /api/trips/flights:
+    get:
+      tags:
+        - Trips
+      summary: Flights of several of my trips in one request (batch read)
+      description: Used by the GraphQL DataLoader, so `myTrips { flights }` is one request instead of one per trip.
+        Only trips you may read come back, in the order asked; other ids are left out.
+      operationId: listFlightsForTrips
+      parameters:
+        - name: tripIds
+          in: query
+          required: true
+          description: Comma-separated trip ids, at most 100 (repeats are ignored)
+          schema:
+            type: string
+            pattern: "^\\d+(,\\d+)*$"
+          example: "1,2,3"
+      responses:
+        "200":
+          description: One entry per readable trip, each with its flights
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    tripId:
+                      type: integer
+                    flights:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/TripFlight"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+  /api/trips/itineraries:
+    get:
+      tags:
+        - Itineraries
+      summary: Days of several of my trips in one request, optionally with their places (batch read)
+      description: Used by the GraphQL DataLoaders for `Trip.itineraries` and `ItineraryDay.items`. With include=items each
+        day also has its places. Only trips you may read come back, in the order asked; other ids are left out.
+      operationId: listDaysForTrips
+      parameters:
+        - name: tripIds
+          in: query
+          required: true
+          description: Comma-separated trip ids, at most 100 (repeats are ignored)
+          schema:
+            type: string
+            pattern: "^\\d+(,\\d+)*$"
+          example: "1,2,3"
+        - name: include
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - items
+      responses:
+        "200":
+          description: One entry per readable trip, each with its days in order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    tripId:
+                      type: integer
+                    days:
+                      type: array
+                      items:
+                        allOf:
+                          - $ref: "#/components/schemas/DaySummary"
+                          - type: object
+                            properties:
+                              items:
+                                type: array
+                                description: Only with include=items
+                                items:
+                                  $ref: "#/components/schemas/ItineraryItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
   /api/trips/{tripId}:
     parameters:
       - $ref: "#/components/parameters/TripId"

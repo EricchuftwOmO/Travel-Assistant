@@ -1,6 +1,8 @@
 const ApiError = require('../helpers/ApiError');
 const {
   validateTripId,
+  validateTripIds,
+  validateIncludeItems,
   validateDayNumber,
   validateItemId,
   validateNewItem,
@@ -50,6 +52,25 @@ const listDays = async (req, res) => {
 
   const days = await itineraries.listDays(tripId);
   res.status(200).set('X-Total-Count', String(days.length)).json(days);
+};
+
+// GET /api/trips/itineraries?tripIds=1,2,3[&include=items]: the days of several trips in one request, for the
+// gateway's DataLoader (a GraphQL query over many trips or days does not make one request per trip or day).
+// Trips the user cannot read are left out, so the answer never says whether they exist.
+const listDaysForTrips = async (req, res) => {
+  const requested = validateTripIds(req);
+  const withItems = validateIncludeItems(req);
+  const tripIds = await trips.readableTripIds(requested, req.user.id);
+  const days = tripIds.length ? await itineraries.listDaysForTrips(tripIds) : [];
+
+  if (withItems) {
+    const itemsByDay = new Map(days.map((day) => [day.id, []]));
+    const items = tripIds.length ? await itineraries.listItemsForTrips(tripIds) : [];
+    for (const { itineraryId, ...item } of items) itemsByDay.get(itineraryId)?.push(item);
+    for (const day of days) day.items = itemsByDay.get(day.id);
+  }
+
+  res.status(200).json(tripIds.map((tripId) => ({ tripId, days: days.filter((day) => day.tripId === tripId) })));
 };
 
 const getDay = async (req, res) => {
@@ -136,6 +157,7 @@ const clearItems = async (req, res) => {
 
 module.exports = {
   listDays,
+  listDaysForTrips,
   getDay,
   getItem,
   addItem,

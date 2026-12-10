@@ -2,6 +2,7 @@
 // The services return snake_case fields, so each type maps them to the camelCase names in schema.graphql.
 
 const { upstream, upstreamGet, asToken, asUser, asUserMutation, requireUserId, requireRole } = require('./upstream');
+const { catalogKey } = require('./loaders');
 
 const snake = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const pick = (field) => (parent) => parent[field];
@@ -17,10 +18,11 @@ const parseJsonList = (text) => {
     }
 };
 
-// GET /api/<resource> returns { count, total, data }
+// GET /api/<resource> returns { count, total, data }. Through the catalog loader, so the same search asked by
+// several fields of one query (e.g. hotels for two trips to the same city) is one call.
 async function list(ctx, service, path, args) {
     const { sort, ...rest } = args;
-    const body = await upstreamGet(ctx, service, path, { ...rest, sort: sort && snake(sort) });
+    const body = await ctx.loaders.catalog.load(catalogKey(service, path, { ...rest, sort: sort && snake(sort) }));
     return body?.data ?? [];
 }
 
@@ -226,15 +228,14 @@ const resolvers = {
         },
     },
 
-    // The trip list has no nested data, so flights and days are read when a query asks for them.
+    // The trip list has no nested data, so flights and days are read when a query asks for them, through
+    // DataLoaders (loaders.js): for a list of trips that is one batch call, not one call per trip (no N+1).
     // The trip's destination is a city name, so hotels, activities and rental cars join by city.
     Trip: {
         // Every trip the Trip Service returns has role; owner is the safe default for older responses.
         role: (trip) => trip.role ?? 'owner',
-        flights: async (trip, _a, ctx) =>
-            trip.flights ?? (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/flights` })) ?? [],
-        itineraries: async (trip, _a, ctx) =>
-            (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/itineraries` })) ?? [],
+        flights: (trip, _a, ctx) => trip.flights ?? ctx.loaders.tripFlights.load(trip.id),
+        itineraries: (trip, _a, ctx) => ctx.loaders.tripDays.load(trip.id),
         hotels: (trip, args, ctx) => list(ctx, 'hotel', '/api/hotels', { city: trip.destination, ...args }),
         activities: (trip, args, ctx) => list(ctx, 'search', '/api/activities', { city: trip.destination, ...args }),
         carRentals: (trip, args, ctx) => list(ctx, 'carRental', '/api/car-rentals', { city: trip.destination, ...args }),
@@ -247,10 +248,10 @@ const resolvers = {
             (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/balances` }))?.currencies ?? [],
     },
 
-    // A day from the list has placeCount only; its places are read on demand.
+    // A day from the list has placeCount only; its places are read on demand, all days of the query in one
+    // batch call (loaders.js).
     ItineraryDay: {
-        items: async (day, _a, ctx) =>
-            day.items ?? (await asUser(ctx, 'trip', { path: dayPath(day.tripId, day.dayNumber) }))?.items ?? [],
+        items: (day, _a, ctx) => day.items ?? ctx.loaders.dayItems.load(`${day.tripId}:${day.dayNumber}`),
         placeCount: (day) => day.placeCount ?? day.items?.length ?? 0,
     },
 
