@@ -7,14 +7,12 @@ Each service has its own folder, `Dockerfile`, `package.json`, `GET /health` and
 |---|---|---|---|
 | `gateway` | 8080 | GraphQL (`/graphql`, `/api/graphql`), routing, login check via the user service, CORS, request IDs, timeouts, `/api/health` | none |
 | `user-service` | 3009 | `/api/auth` (register, login, Google, validate), `/api/users` (REST) | `user_db` |
-| `trip-service` | 3001 | `/api/trips` (+ flights, itineraries), `/api/places` | `trip_db` |
+| `trip-service` | 3001 | `/api/trips` (+ flights, itineraries, members, expenses, balances, checklist), `/api/places` | `trip_db` |
 | `flight-service` | 3004 | `/api/flights` | `flight_db` + Redis cache |
 | `hotel-service` | 3005 | `/api/hotels` | `hotel_db` + Redis cache |
 | `car-rental-service` | 3006 | `/api/car-rentals` | `car_rental_db` + Redis cache |
 | `activity-service` | 3007 | `/api/activities` | `activity_db` + Redis cache |
 | `llm-service` | 3008 | `/api/advice` | `llm_db` |
-
-The Budget service is planned, not built yet.
 
 ## Login
 

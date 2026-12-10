@@ -27,7 +27,8 @@ function loadConfig() {
             maxFields: intFromEnv('GRAPHQL_MAX_FIELDS', 300),
         },
 
-        // A service with no URL is not routed (the planner has no default).
+        // A service with no URL is not routed. 'search' is the Activity Service (an older name, kept so the
+        // SEARCH_SERVICE_URL setting in Compose and Kubernetes stays valid).
         services: {
             user: {
                 url: process.env.USER_SERVICE_URL || 'http://localhost:3009',
@@ -38,11 +39,7 @@ function loadConfig() {
                 timeoutMs: defaultTimeoutMs,
             },
             search: {
-                url: process.env.SEARCH_SERVICE_URL || 'http://localhost:3002',
-                timeoutMs: defaultTimeoutMs,
-            },
-            budget: {
-                url: process.env.BUDGET_SERVICE_URL || 'http://localhost:3003',
+                url: process.env.SEARCH_SERVICE_URL || 'http://localhost:3007',
                 timeoutMs: defaultTimeoutMs,
             },
             // A live Google Flights search (SerpApi) takes a few seconds and may be retried once
@@ -64,10 +61,6 @@ function loadConfig() {
                 url: process.env.LLM_SERVICE_URL || 'http://localhost:3008',
                 // Answers may now include up to two flight searches (each can be a live Google Flights search)
                 timeoutMs: intFromEnv('LLM_TIMEOUT_MS', 60000),
-            },
-            planner: {
-                url: process.env.PLANNER_SERVICE_URL || '',
-                timeoutMs: intFromEnv('PLANNER_TIMEOUT_MS', 60000),
             },
         },
     };

@@ -2,6 +2,7 @@
 -- PostgreSQL database dump
 --
 
+\restrict VcbzejvCxQF3kS6UdTLcJcEpFNB0fdE0rKov51hxR7rlcNbfbuykoA4i2PmC7C1
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
@@ -17,6 +18,11 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+ALTER TABLE IF EXISTS ONLY public.flights DROP CONSTRAINT IF EXISTS flights_pkey;
+ALTER TABLE IF EXISTS ONLY public.flights DROP CONSTRAINT IF EXISTS flights_external_key_key;
+ALTER TABLE IF EXISTS public.flights ALTER COLUMN id DROP DEFAULT;
+DROP SEQUENCE IF EXISTS public.flights_id_seq;
+DROP TABLE IF EXISTS public.flights;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -36,6 +42,11 @@ CREATE TABLE public.flights (
     price numeric(10,2) NOT NULL,
     currency text DEFAULT 'USD'::text,
     seats_available integer DEFAULT 0,
+    stops integer DEFAULT 0,
+    source text DEFAULT 'catalog'::text,
+    depart_local text,
+    arrive_local text,
+    external_key text,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -71,12 +82,12 @@ ALTER TABLE ONLY public.flights ALTER COLUMN id SET DEFAULT nextval('public.flig
 -- Data for Name: flights; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, created_at) VALUES (1, 'Alaska Airlines', 'AS 21', 'SEA', 'HND', '2026-12-01 10:15:00+00', '2026-12-02 14:05:00+00', 845.50, 'USD', 12, '2026-11-09 06:16:44.510628+00');
-INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, created_at) VALUES (2, 'ANA', 'NH 177', 'SEA', 'HND', '2026-12-01 19:40:00+00', '2026-12-03 00:10:00+00', 912.00, 'USD', 5, '2026-11-09 06:16:44.511366+00');
-INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, created_at) VALUES (3, 'Delta', 'DL 167', 'SEA', 'ICN', '2026-12-02 12:00:00+00', '2026-12-03 16:20:00+00', 780.25, 'USD', 20, '2026-11-09 06:16:44.512112+00');
-INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, created_at) VALUES (4, 'EVA Air', 'BR 17', 'SEA', 'TPE', '2027-02-01 01:30:00+00', '2027-02-02 05:15:00+00', 698.00, 'USD', 8, '2026-11-09 06:16:44.512723+00');
-INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, created_at) VALUES (5, 'Alaska Airlines', 'AS 1', 'LAX', 'SEA', '2027-01-10 15:00:00+00', '2027-01-10 17:45:00+00', 129.99, 'USD', 31, '2026-11-09 06:16:44.513132+00');
-INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, created_at) VALUES (6, 'United', 'UA 2371', 'SFO', 'SEA', '2027-01-10 09:20:00+00', '2027-01-10 11:35:00+00', 119.00, 'USD', 17, '2026-11-09 06:16:44.513568+00');
+INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, stops, source, depart_local, arrive_local, external_key, created_at) VALUES (1, 'Alaska Airlines', 'AS 21', 'SEA', 'HND', '2026-12-01 10:15:00+00', '2026-12-02 14:05:00+00', 845.50, 'USD', 12, 0, 'catalog', NULL, NULL, NULL, '2026-12-10 20:09:02.980348+00');
+INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, stops, source, depart_local, arrive_local, external_key, created_at) VALUES (2, 'ANA', 'NH 177', 'SEA', 'HND', '2026-12-01 19:40:00+00', '2026-12-03 00:10:00+00', 912.00, 'USD', 5, 0, 'catalog', NULL, NULL, NULL, '2026-12-10 20:09:02.983123+00');
+INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, stops, source, depart_local, arrive_local, external_key, created_at) VALUES (3, 'Delta', 'DL 167', 'SEA', 'ICN', '2026-12-02 12:00:00+00', '2026-12-03 16:20:00+00', 780.25, 'USD', 20, 0, 'catalog', NULL, NULL, NULL, '2026-12-10 20:09:02.984982+00');
+INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, stops, source, depart_local, arrive_local, external_key, created_at) VALUES (4, 'EVA Air', 'BR 17', 'SEA', 'TPE', '2027-02-01 01:30:00+00', '2027-02-02 05:15:00+00', 698.00, 'USD', 8, 0, 'catalog', NULL, NULL, NULL, '2026-12-10 20:09:02.987253+00');
+INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, stops, source, depart_local, arrive_local, external_key, created_at) VALUES (5, 'Alaska Airlines', 'AS 1', 'LAX', 'SEA', '2027-01-10 15:00:00+00', '2027-01-10 17:45:00+00', 129.99, 'USD', 31, 0, 'catalog', NULL, NULL, NULL, '2026-12-10 20:09:02.989122+00');
+INSERT INTO public.flights (id, airline, flight_number, origin, destination, depart_at, arrive_at, price, currency, seats_available, stops, source, depart_local, arrive_local, external_key, created_at) VALUES (6, 'United', 'UA 2371', 'SFO', 'SEA', '2027-01-10 09:20:00+00', '2027-01-10 11:35:00+00', 119.00, 'USD', 17, 0, 'catalog', NULL, NULL, NULL, '2026-12-10 20:09:02.991+00');
 
 
 --
@@ -84,6 +95,14 @@ INSERT INTO public.flights (id, airline, flight_number, origin, destination, dep
 --
 
 SELECT pg_catalog.setval('public.flights_id_seq', 6, true);
+
+
+--
+-- Name: flights flights_external_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.flights
+    ADD CONSTRAINT flights_external_key_key UNIQUE (external_key);
 
 
 --
@@ -98,4 +117,5 @@ ALTER TABLE ONLY public.flights
 -- PostgreSQL database dump complete
 --
 
+\unrestrict VcbzejvCxQF3kS6UdTLcJcEpFNB0fdE0rKov51hxR7rlcNbfbuykoA4i2PmC7C1
 

@@ -72,8 +72,9 @@ Steps (PowerShell; on macOS/Linux use the .sh scripts and $VAR syntax)
 
 Updating
 --------
-  Rebuild and push the images with a new tag (-Tag 1.1), change the tag in deploy/k8s/cloud, and apply again;
-  or keep the tag and run: kubectl -n travel-assistant rollout restart deploy/<service>
+  Rebuild and push the images with a new tag (-Tag 1.1), change the tag in deploy/k8s/cloud, and apply again.
+  Always use a new tag: the manifests use imagePullPolicy: IfNotPresent, so a node that already has <service>:1.0
+  keeps running the old image even after a rollout restart.
 
 Pausing and resuming (keeps data, settings and the IP)
 ------------------------------------------------------

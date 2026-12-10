@@ -7,7 +7,7 @@ const BUCKET_MS = 10_000;
 const BUCKETS = 60;
 const LATENCY_SAMPLES = 500; // p95 over the most recent calls
 
-// The gateway's config names, as people know the services. Budget and planner have no service.
+// The gateway's config names, as people know the services ('search' is the Activity Service).
 const SERVICES = [
     ['user', 'User'],
     ['trip', 'Trip'],

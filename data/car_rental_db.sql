@@ -2,6 +2,7 @@
 -- PostgreSQL database dump
 --
 
+\restrict 4KX3j9NaB8CwtYzD7PCXdovbeCeZTU3EbTgOHu89EMTJhdFIwbtdFS1IvdOReNc
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
@@ -17,6 +18,10 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+ALTER TABLE IF EXISTS ONLY public.car_rentals DROP CONSTRAINT IF EXISTS car_rentals_pkey;
+ALTER TABLE IF EXISTS public.car_rentals ALTER COLUMN id DROP DEFAULT;
+DROP SEQUENCE IF EXISTS public.car_rentals_id_seq;
+DROP TABLE IF EXISTS public.car_rentals;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -71,12 +76,12 @@ ALTER TABLE ONLY public.car_rentals ALTER COLUMN id SET DEFAULT nextval('public.
 -- Data for Name: car_rentals; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (1, 'Hertz', 'compact', 'Toyota Corolla', 'Seattle', 5, 'automatic', 54.00, 'USD', true, '2026-11-09 06:16:44.490907+00');
-INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (2, 'Enterprise', 'suv', 'Ford Explorer', 'Seattle', 7, 'automatic', 92.00, 'USD', true, '2026-11-09 06:16:44.491625+00');
-INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (3, 'Avis', 'economy', 'Nissan Versa', 'Seattle', 5, 'automatic', 39.00, 'USD', false, '2026-11-09 06:16:44.492084+00');
-INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (4, 'Toyota Rent a Car', 'compact', 'Toyota Yaris', 'Tokyo', 5, 'automatic', 61.00, 'USD', true, '2026-11-09 06:16:44.492464+00');
-INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (5, 'Nippon Rent-A-Car', 'van', 'Toyota Alphard', 'Tokyo', 7, 'automatic', 148.00, 'USD', true, '2026-11-09 06:16:44.493037+00');
-INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (6, 'Hotai Leasing', 'luxury', 'Lexus ES', 'Taipei', 5, 'automatic', 135.00, 'USD', true, '2026-11-09 06:16:44.493518+00');
+INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (1, 'Hertz', 'compact', 'Toyota Corolla', 'Seattle', 5, 'automatic', 54.00, 'USD', true, '2026-12-10 20:09:02.574746+00');
+INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (2, 'Enterprise', 'suv', 'Ford Explorer', 'Seattle', 7, 'automatic', 92.00, 'USD', true, '2026-12-10 20:09:02.577157+00');
+INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (3, 'Avis', 'economy', 'Nissan Versa', 'Seattle', 5, 'automatic', 39.00, 'USD', false, '2026-12-10 20:09:02.57904+00');
+INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (4, 'Toyota Rent a Car', 'compact', 'Toyota Yaris', 'Tokyo', 5, 'automatic', 61.00, 'USD', true, '2026-12-10 20:09:02.580975+00');
+INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (5, 'Nippon Rent-A-Car', 'van', 'Toyota Alphard', 'Tokyo', 7, 'automatic', 148.00, 'USD', true, '2026-12-10 20:09:02.583476+00');
+INSERT INTO public.car_rentals (id, company, car_type, model, pickup_city, seats, transmission, price_per_day, currency, available, created_at) VALUES (6, 'Hotai Leasing', 'luxury', 'Lexus ES', 'Taipei', 5, 'automatic', 135.00, 'USD', true, '2026-12-10 20:09:02.585683+00');
 
 
 --
@@ -98,4 +103,5 @@ ALTER TABLE ONLY public.car_rentals
 -- PostgreSQL database dump complete
 --
 
+\unrestrict 4KX3j9NaB8CwtYzD7PCXdovbeCeZTU3EbTgOHu89EMTJhdFIwbtdFS1IvdOReNc
 

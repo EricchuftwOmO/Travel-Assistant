@@ -15,7 +15,6 @@ services:
       USER_SERVICE_URL: http://user-service:3009
       TRIP_SERVICE_URL: http://trip-service:3001
       SEARCH_SERVICE_URL: http://activity-service:3007
-      BUDGET_SERVICE_URL: http://budget-service:3003
       FLIGHT_SERVICE_URL: http://flight-service:3004
       HOTEL_SERVICE_URL: http://hotel-service:3005
       CAR_RENTAL_SERVICE_URL: http://car-rental-service:3006

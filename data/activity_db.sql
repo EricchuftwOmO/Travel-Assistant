@@ -2,6 +2,7 @@
 -- PostgreSQL database dump
 --
 
+\restrict Qca8nLkbpo434xALfDML1ez8p0xbEykw5omlU2g06pQ46SPzyIq7OxPZSl9sHqx
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg13+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg13+2)
@@ -17,6 +18,10 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+ALTER TABLE IF EXISTS ONLY public.activities DROP CONSTRAINT IF EXISTS activities_pkey;
+ALTER TABLE IF EXISTS public.activities ALTER COLUMN id DROP DEFAULT;
+DROP SEQUENCE IF EXISTS public.activities_id_seq;
+DROP TABLE IF EXISTS public.activities;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -70,14 +75,14 @@ ALTER TABLE ONLY public.activities ALTER COLUMN id SET DEFAULT nextval('public.a
 -- Data for Name: activities; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (1, 'Senso-ji Temple', 'Tokyo', 'sightseeing', 'Tokyo''s oldest temple, with a lively market street leading to it.', 0.00, 'USD', 90, 4.70, '2026-11-09 06:16:44.48353+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (2, 'Tsukiji Outer Market food walk', 'Tokyo', 'food', 'Sample sushi, tamagoyaki and street snacks.', 65.00, 'USD', 150, 4.80, '2026-11-09 06:16:44.484427+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (3, 'teamLab Planets', 'Tokyo', 'museum', 'Immersive digital art you walk through barefoot.', 32.00, 'USD', 120, 4.60, '2026-11-09 06:16:44.485224+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (4, 'Pike Place Market', 'Seattle', 'food', 'Fish throwing, flowers, and the original Starbucks.', 0.00, 'USD', 120, 4.60, '2026-11-09 06:16:44.485856+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (5, 'Mount Rainier day hike', 'Seattle', 'outdoors', 'Paradise area trails with views of the glaciers.', 30.00, 'USD', 360, 4.90, '2026-11-09 06:16:44.486676+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (6, 'Museum of Pop Culture', 'Seattle', 'museum', 'Music, sci-fi and pop culture exhibits.', 36.00, 'USD', 150, 4.40, '2026-11-09 06:16:44.487134+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (7, 'Shilin Night Market', 'Taipei', 'food', 'Taipei''s biggest night market.', 15.00, 'USD', 180, 4.50, '2026-11-09 06:16:44.487425+00');
-INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (8, 'Taipei 101 Observatory', 'Taipei', 'sightseeing', 'Indoor and outdoor decks 382 m up.', 22.00, 'USD', 90, 4.50, '2026-11-09 06:16:44.488247+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (1, 'Senso-ji Temple', 'Tokyo', 'sightseeing', 'Tokyo''s oldest temple, with a lively market street leading to it.', 0.00, 'USD', 90, 4.70, '2026-12-10 20:09:02.763393+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (2, 'Tsukiji Outer Market food walk', 'Tokyo', 'food', 'Sample sushi, tamagoyaki and street snacks.', 65.00, 'USD', 150, 4.80, '2026-12-10 20:09:02.766162+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (3, 'teamLab Planets', 'Tokyo', 'museum', 'Immersive digital art you walk through barefoot.', 32.00, 'USD', 120, 4.60, '2026-12-10 20:09:02.768518+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (4, 'Pike Place Market', 'Seattle', 'food', 'Fish throwing, flowers, and the original Starbucks.', 0.00, 'USD', 120, 4.60, '2026-12-10 20:09:02.770844+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (5, 'Mount Rainier day hike', 'Seattle', 'outdoors', 'Paradise area trails with views of the glaciers.', 30.00, 'USD', 360, 4.90, '2026-12-10 20:09:02.773334+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (6, 'Museum of Pop Culture', 'Seattle', 'museum', 'Music, sci-fi and pop culture exhibits.', 36.00, 'USD', 150, 4.40, '2026-12-10 20:09:02.775866+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (7, 'Shilin Night Market', 'Taipei', 'food', 'Taipei''s biggest night market.', 15.00, 'USD', 180, 4.50, '2026-12-10 20:09:02.778349+00');
+INSERT INTO public.activities (id, name, city, category, description, price, currency, duration_minutes, rating, created_at) VALUES (8, 'Taipei 101 Observatory', 'Taipei', 'sightseeing', 'Indoor and outdoor decks 382 m up.', 22.00, 'USD', 90, 4.50, '2026-12-10 20:09:02.780537+00');
 
 
 --
@@ -99,4 +104,5 @@ ALTER TABLE ONLY public.activities
 -- PostgreSQL database dump complete
 --
 
+\unrestrict Qca8nLkbpo434xALfDML1ez8p0xbEykw5omlU2g06pQ46SPzyIq7OxPZSl9sHqx
 

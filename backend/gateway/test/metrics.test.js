@@ -11,7 +11,7 @@ test('counts calls per service: 5xx and unreachable are errors, 4xx are client e
     metrics.record('trip', 404, 20);
     metrics.record('trip', 502, 30);
     metrics.record('trip', 0, 40);      // timed out / down
-    metrics.record('budget', 200, 5);   // not a service the dashboard shows: ignored
+    metrics.record('unknown', 200, 5);  // not a service the dashboard shows: ignored
 
     const trip = metrics.snapshot().services.find((s) => s.name === 'trip');
     assert.equal(trip.requests, 4);
@@ -20,7 +20,7 @@ test('counts calls per service: 5xx and unreachable are errors, 4xx are client e
     assert.equal(trip.totalClientErrors, 1);
     assert.equal(trip.avgMs, 25);
     assert.equal(trip.p95Ms, 40);
-    assert.equal(metrics.snapshot().services.some((s) => s.name === 'budget'), false);
+    assert.equal(metrics.snapshot().services.some((s) => s.name === 'unknown'), false);
 });
 
 test('the window is the last 60 buckets of 10 seconds; older calls only stay in the totals', () => {

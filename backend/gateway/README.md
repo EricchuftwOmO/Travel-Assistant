@@ -10,15 +10,15 @@ The first matching rule wins (`src/routes.js`). Paths, queries, methods and bodi
 
 | Path | Service | Timeout |
 |---|---|---|
-| `/api/trips/:id/budget`, `/api/budget/*` | Budget (planned) | 5 s |
 | `/api/auth/*`, `/api/users/*` | User | 5 s |
 | `/api/trips/*`, `/api/places` | Trip | 5 s |
-| `/api/activities/*` | Activity | 5 s |
-| `/api/flights/*` | Flight | 5 s |
+| `/api/activities/*` | Activity (`search` in `src/config.js`, `SEARCH_SERVICE_URL`) | 5 s |
+| `/api/flights/*` | Flight | 20 s (`FLIGHT_TIMEOUT_MS`: a live Google Flights search may be retried) |
 | `/api/hotels/*` | Hotel | 5 s |
 | `/api/car-rentals/*` | Car Rental | 5 s |
-| `/api/advice/*` | LLM | 40 s |
-| `/api/planner/*` | AI Planner (not routed unless a URL is set) | 60 s |
+| `/api/advice/*` | LLM | 60 s (`LLM_TIMEOUT_MS`: the model, and up to two flight searches) |
+
+The 5 s default is `UPSTREAM_TIMEOUT_MS`. A service without a URL is not routed (404).
 
 ## GraphQL (`/graphql`, `/api/graphql`)
 
@@ -130,10 +130,10 @@ asks for it every 5 seconds.
 cd backend/gateway
 npm install
 npm start        # defaults work locally; see .env.example
-npm test         # 59 tests with stub services
+npm test         # 60 tests with stub services
 ```
 
-In `docker-compose.yml` the gateway is the only service with a public port.
+In `docker-compose.yml` the gateway and the web app (5173) are the only containers with a public port.
 
 ## Layout
 
