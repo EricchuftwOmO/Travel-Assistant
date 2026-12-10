@@ -96,7 +96,24 @@ before(async () => {
         const route = `${req.method} ${pathname}`;
         const notFound = (message) => json(res, 404, { error: { code: 'NOT_FOUND', message } });
 
-        if (route === 'GET /api/trips') return json(res, 200, [TRIP]);
+        // search=many: three trips (two to Tokyo, one to Osaka) for the DataLoader test
+        if (route === 'GET /api/trips') {
+            return json(res, 200, searchParams.get('search') === 'many'
+                ? [TRIP, { ...TRIP, id: 2 }, { ...TRIP, id: 3, destination: 'Osaka' }]
+                : [TRIP]);
+        }
+        // The batch reads the gateway's DataLoaders make; trips 1 to 3 exist
+        const batchIds = () => (searchParams.get('tripIds') || '').split(',').map(Number).filter((id) => id >= 1 && id <= 3);
+        if (route === 'GET /api/trips/flights') {
+            return json(res, 200, batchIds().map((tripId) => ({ tripId, flights: [{ ...TRIP_FLIGHT, tripId }] })));
+        }
+        if (route === 'GET /api/trips/itineraries') {
+            const withItems = searchParams.get('include') === 'items';
+            return json(res, 200, batchIds().map((tripId) => ({
+                tripId,
+                days: [{ ...DAY, id: 10 + tripId, tripId, placeCount: 1, ...(withItems && { items: [{ ...ITEM, id: 100 + tripId }] }) }],
+            })));
+        }
         if (route === 'POST /api/trips') {
             if (!body.title) return json(res, 400, { error: { code: 'BAD_REQUEST', message: 'Request validation failed', details: ['title is required and must be a non-empty string'] } });
             return json(res, 201, { ...TRIP, ...body, flightId: undefined, flights: body.flightId ? [TRIP_FLIGHT] : [] });
@@ -431,6 +448,56 @@ test('myTrips has flights too (read when asked for) and a missing day is null', 
     assert.equal(errors, undefined);
     assert.equal(data.myTrips[0].flights[0].airline, 'ANA');
     assert.equal(data.itineraryDay, null);
+});
+
+test('DataLoader: trips with flights, days, places and hotels cost a fixed number of calls (no N+1)', async () => {
+    seen.length = 0;
+    const { data, errors } = await gql(`{ myTrips(search: "many") {
+        id flights { airline } itineraries { dayNumber items { id place { name } } } hotels { name }
+    } }`);
+    assert.equal(errors, undefined);
+    assert.deepEqual(data.myTrips.map((t) => t.id), ['1', '2', '3']);
+    assert.deepEqual(data.myTrips.map((t) => t.itineraries[0].items[0].id), ['101', '102', '103']);
+    assert.ok(data.myTrips.every((t) => t.flights[0].airline === 'ANA' && t.hotels.length === 1));
+
+    // 3 trips: 1 call for the list + 1 batch each for flights, days and places (without loaders: 1 + 3 + 3 + 3)
+    const tripUrls = tripCalls().map((r) => decodeURIComponent(r.url)).sort();
+    assert.deepEqual(tripUrls, [
+        '/api/trips/flights?tripIds=1,2,3',
+        '/api/trips/itineraries?tripIds=1,2,3',
+        '/api/trips/itineraries?tripIds=1,2,3&include=items',
+        '/api/trips?search=many',
+    ]);
+    assert.ok(tripCalls().every((r) => r.userId === '7'), 'batch calls carry the caller');
+    // Hotels: one search per distinct city (Tokyo twice, Osaka once)
+    assert.deepEqual(seen.filter((r) => r.service === 'hotel').map((r) => new URL(r.url, 'http://x').searchParams.get('city')).sort(),
+        ['Osaka', 'Tokyo']);
+});
+
+test('query limits: too many fields (aliases) is HTTP 400 QUERY_TOO_LARGE, before any service is called', async () => {
+    seen.length = 0;
+    const query = `{ ${Array.from({ length: 151 }, (_, i) => `t${i}: myTrips { id }`).join(' ')} }`; // 302 fields
+    const res = await fetch(`${gateway}/graphql`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ query }),
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.data, undefined);
+    assert.equal(body.errors[0].extensions.code, 'QUERY_TOO_LARGE');
+    assert.equal(body.errors[0].message, 'The query asks for 302 fields; the limit is 300');
+    assert.equal(seen.length, 0, 'no service was called');
+
+    // Too deep (nesting below a scalar is also invalid, but the depth error is reported too)
+    const deep = await gql('{ myTrips { itineraries { items { place { name { a { b } } } } } } }');
+    assert.ok(deep.errors.some((e) => e.extensions.code === 'QUERY_TOO_DEEP'));
+
+    // The deepest real query (5 levels) and GraphiQL's introspection still pass
+    const ok = await gql('{ myTrips { itineraries { items { place { name } } } } }');
+    assert.equal(ok.errors, undefined);
+    const schema = await gql('{ __schema { types { name fields { name type { name ofType { name ofType { name } } } } } } }');
+    assert.equal(schema.errors, undefined);
 });
 
 test('createTrip: sends the validated user, converts the flight id, and lists validation problems', async () => {

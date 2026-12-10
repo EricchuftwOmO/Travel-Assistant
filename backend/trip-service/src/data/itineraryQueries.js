@@ -66,6 +66,34 @@ const listDays = async (tripId) => {
   return rows;
 };
 
+// The days of several trips in one query, like listDays (the caller checks the trips are readable).
+const listDaysForTrips = async (tripIds) => {
+  const { rows } = await db.query(
+    `SELECT ${DAY_COLUMNS}, COUNT(it.id)::int AS "placeCount"
+     FROM itineraries i
+     LEFT JOIN itinerary_items it ON it.itinerary_id = i.id
+     WHERE i.trip_id = ANY($1::int[])
+     GROUP BY i.id
+     ORDER BY i.trip_id, i.day_number`,
+    [tripIds]
+  );
+  return rows;
+};
+
+// Every place on every day of several trips, with the day (itineraryId) it belongs to.
+const listItemsForTrips = async (tripIds) => {
+  const { rows } = await db.query(
+    `SELECT it.itinerary_id AS "itineraryId", items.*
+     FROM (${ITEM_QUERY}) items
+     JOIN itinerary_items it ON it.id = items.id
+     JOIN itineraries i ON i.id = it.itinerary_id
+     WHERE i.trip_id = ANY($1::int[])
+     ORDER BY it.itinerary_id, items.position`,
+    [tripIds]
+  );
+  return rows;
+};
+
 // $2 is the user. Reading a day is open to the owner and to members of a shared trip; changing it
 // (lockDay) only to the owner.
 const dayQuery = (access) => `
@@ -161,6 +189,8 @@ module.exports = {
   syncDays,
   findDaysWithPlacesAfter,
   listDays,
+  listDaysForTrips,
+  listItemsForTrips,
   findDay,
   lockDay,
   listItems,

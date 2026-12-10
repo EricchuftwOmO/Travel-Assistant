@@ -1,6 +1,7 @@
 const express = require('express');
 const trips = require('../controllers/tripController');
 const tripFlights = require('../controllers/tripFlightController');
+const { listDaysForTrips } = require('../controllers/itineraryController');
 const requireAuth = require('../middleware/requireAuth');
 const itineraryRoutes = require('./itineraryRoutes');
 const expenseRoutes = require('./expenseRoutes');
@@ -11,6 +12,9 @@ router.use(requireAuth);
 
 router.post('/', trips.createTrip);
 router.get('/', trips.listTrips);
+// Batch reads for the gateway's DataLoader. They come before /:tripId so "flights" is not read as an id.
+router.get('/flights', tripFlights.listFlightsForTrips);
+router.get('/itineraries', listDaysForTrips);
 router.get('/:tripId', trips.getTrip);
 router.put('/:tripId', trips.updateTrip);
 router.delete('/:tripId', trips.deleteTrip);

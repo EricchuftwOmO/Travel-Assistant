@@ -58,6 +58,17 @@ query {
 - A missing item is `null`. A failing service gives an error with `extensions.code` (`UPSTREAM_UNAVAILABLE`, `UPSTREAM_TIMEOUT`,
   `UNAUTHENTICATED`, `BAD_USER_INPUT`, `CONFLICT`), `extensions.status` and `extensions.details` on that field only; the other fields still return data.
   A query that does not parse or fit the schema returns HTTP 400.
+- **No N+1 (`src/graphql/loaders.js`, DataLoader):** loaders are made per request. `Trip.flights`, `Trip.itineraries`
+  and `ItineraryDay.items` collect the trips and days a query asks for and make one batch call each to the Trip Service
+  (`GET /api/trips/flights?tripIds=1,2,3`, `GET /api/trips/itineraries?tripIds=1,2,3[&include=items]`). So
+  `myTrips { flights itineraries { items { place { name } } } }` is 4 calls however many trips and days there are
+  (Alice's 6 trips and 40 days: 53 calls before, 4 now). Hotels, activities and car rentals by city are read once per
+  distinct search, so two trips to Tokyo share one call.
+- **Query limits (`src/graphql/queryLimits.js`):** a validation rule rejects a query deeper than `GRAPHQL_MAX_DEPTH`
+  (default 6; the deepest path in the schema is 5) with `QUERY_TOO_DEEP`, or with more than `GRAPHQL_MAX_FIELDS` fields
+  (default 300; aliases count, so 150 copies of `myTrips` are refused) with `QUERY_TOO_LARGE`. Both are HTTP 400 before any
+  service is called. Fragments count where they are spread; introspection is not counted, so GraphiQL works. The
+  frontend's largest query is 61 fields, 5 deep.
 
 ## Login check (`src/auth.js`)
 
@@ -115,7 +126,7 @@ asks for it every 5 seconds.
 cd backend/gateway
 npm install
 npm start        # defaults work locally; see .env.example
-npm test         # 47 tests with stub services
+npm test         # 57 tests with stub services
 ```
 
 In `docker-compose.yml` the gateway is the only service with a public port.
@@ -127,7 +138,8 @@ server.js           starts the server
 src/config.js       environment variables
 src/routes.js       route table
 src/auth.js         login check (asks the user service)
-src/graphql/        GraphQL schema, resolvers, calls to the services
+src/graphql/        GraphQL schema, resolvers, calls to the services, loaders.js (DataLoader),
+                    queryLimits.js (depth and size limits)
 src/proxy.js        proxy per route, 502/504 errors
 src/middleware.js   request IDs, CORS, logging
 src/health.js       combined health check

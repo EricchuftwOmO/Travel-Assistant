@@ -53,6 +53,16 @@ const findAccessibleTrip = async (id, userId) => {
   return rows[0] || null;
 };
 
+// Of the given trip ids, the ones the user may read, in the order given (for the batch reads).
+const readableTripIds = async (ids, userId) => {
+  const { rows } = await db.query(
+    `SELECT id FROM trips WHERE id = ANY($1::int[]) AND ${readableBy('$2')}`,
+    [ids, userId]
+  );
+  const readable = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => readable.has(id));
+};
+
 // The lookups below are scoped by owner_id: only the owner changes or deletes a trip.
 const findTrip = async (id, ownerId) => {
   const { rows } = await db.query(
@@ -107,6 +117,7 @@ module.exports = {
   createTrip,
   listTrips,
   findAccessibleTrip,
+  readableTripIds,
   findTrip,
   updateTrip,
   deleteTrip,

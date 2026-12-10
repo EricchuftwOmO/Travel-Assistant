@@ -97,6 +97,27 @@ const validateFlightId = (req) => {
 };
 
 const validateTripId = (req) => readIdParam(req, 'tripId');
+
+// ?tripIds=1,2,3 for the batch reads that the gateway's DataLoader makes (repeats are dropped).
+const MAX_BATCH_TRIPS = 100;
+const validateTripIds = (req) => {
+  const raw = req.query.tripIds;
+  const parts = typeof raw === 'string' ? raw.split(',').map((s) => s.trim()) : [];
+  if (!parts.length || parts.some((p) => !/^\d+$/.test(p) || !isId(Number(p)))) {
+    fail(['tripIds must be a comma-separated list of positive integers, e.g. 1,2,3']);
+  }
+  const ids = [...new Set(parts.map(Number))];
+  if (ids.length > MAX_BATCH_TRIPS) fail([`tripIds can name at most ${MAX_BATCH_TRIPS} trips`]);
+  return ids;
+};
+
+// ?include=items adds each day's places to a list of days.
+const validateIncludeItems = (req) => {
+  const { include } = req.query;
+  if (include === undefined) return false;
+  if (include !== 'items') fail(["include must be 'items'"]);
+  return true;
+};
 const validateTripFlightId = (req) => readIdParam(req, 'tripFlightId');
 const validateDayNumber = (req) => readIdParam(req, 'dayNumber');
 const validateItemId = (req) => readIdParam(req, 'itemId');
@@ -354,6 +375,8 @@ module.exports = {
   validateFlightId,
   validateTripFlightId,
   validateTripId,
+  validateTripIds,
+  validateIncludeItems,
   validateDayNumber,
   validateItemId,
   validateTripFilters,

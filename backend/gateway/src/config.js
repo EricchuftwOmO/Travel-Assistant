@@ -21,6 +21,12 @@ function loadConfig() {
 
         logRequests: process.env.LOG_REQUESTS !== 'false',
 
+        // GraphQL query limits (graphql/queryLimits.js). The deepest path in the schema is 5 levels.
+        graphqlLimits: {
+            maxDepth: intFromEnv('GRAPHQL_MAX_DEPTH', 6),
+            maxFields: intFromEnv('GRAPHQL_MAX_FIELDS', 300),
+        },
+
         // A service with no URL is not routed (the planner has no default).
         services: {
             user: {
