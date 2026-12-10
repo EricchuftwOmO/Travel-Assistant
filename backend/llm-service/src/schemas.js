@@ -1,8 +1,8 @@
 // zod schemas for everything the model produces. Nothing the model writes reaches the next service or the UI
 // without passing one of these:
 //   - trip notes: the model's JSON ({ notes: [...] }), then each note against the trip (days and places must exist)
-//   - the assistant: search_flights arguments before the flight service is called, the final answer, and the whole
-//     advice result before it is saved and returned
+//   - the assistant: search_flights and add_flight_to_trip arguments before anything runs, the final answer, and the
+//     whole advice result (with any action waiting for the user's confirmation) before it is saved and returned
 // When the model's output fails, the caller asks it once more with the problems listed (see notes.js and agent.js).
 
 const { z } = require('zod');
@@ -94,12 +94,20 @@ const SearchFlightsArgs = z.object({
         z.coerce.number({ error: 'maxPrice must be a positive number' }).positive('maxPrice must be a positive number').optional()),
 });
 
+// add_flight_to_trip arguments. The flight must come from this question's searches and the trip must be the
+// caller's own; agent.js checks both, since the schema can't know them.
+const AddFlightArgs = z.object({
+    flight_id: positiveId,
+    trip_id: positiveId.optional(),
+}, { error: 'arguments must be an object with flight_id' });
+
 // The model's final answer to the traveler.
 const FinalAnswer = z.string({ error: 'is missing' }).trim().min(1, 'is empty').max(4000, 'is longer than 4000 characters');
 
 // What the assistant returns, checked before it is saved and shown.
+const TOOL_NAMES = ['search_flights', 'add_flight_to_trip'];
 const ToolStep = z.object({
-    tool: z.literal('search_flights'),
+    tool: z.enum(TOOL_NAMES),
     summary: z.string().min(1),
     count: z.number().int().min(0),
 });
@@ -111,10 +119,19 @@ const FoundFlight = z.looseObject({
     destination: z.string().length(3),
     price: z.union([z.number(), z.string()]),
 });
+// A change the model proposed. Nothing has been changed: the app shows it and the user confirms or cancels.
+const PendingAction = z.object({
+    type: z.literal('add_flight_to_trip'),
+    trip_id: z.number().int().positive(),
+    trip_title: z.string().min(1),
+    flight: FoundFlight,
+    summary: z.string().min(1),
+});
 const AgentResult = z.object({
     content: FinalAnswer,
     steps: z.array(ToolStep),
     flights: z.array(FoundFlight).max(5),
+    pending_action: PendingAction.nullable(),
 });
 
 module.exports = {
@@ -124,7 +141,10 @@ module.exports = {
     ModelNotesReply,
     checkModelNotes,
     SearchFlightsArgs,
+    AddFlightArgs,
     FinalAnswer,
+    PendingAction,
     AgentResult,
+    TOOL_NAMES,
     describeIssues,
 };

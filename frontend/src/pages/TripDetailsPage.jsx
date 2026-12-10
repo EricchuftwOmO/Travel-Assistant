@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { placesApi, tripsApi } from '../api';
+import { TRIP_CHANGED, placesApi, tripsApi } from '../api';
 import { dayCount, formatDate, formatDateTime, formatMoney, formatRange } from '../format';
 import ErrorMessage from '../components/ErrorMessage';
 import Modal from '../components/Modal';
@@ -36,6 +36,15 @@ export default function TripDetailsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // A flight added from the AI chat: reload this trip if it is the one that changed.
+  useEffect(() => {
+    const onChange = (event) => {
+      if (event.detail?.tripId === String(tripId)) load();
+    };
+    window.addEventListener(TRIP_CHANGED, onChange);
+    return () => window.removeEventListener(TRIP_CHANGED, onChange);
+  }, [tripId, load]);
 
   const showExpenses = searchParams.get('tab') === 'expenses';
   const activeDay = showExpenses ? -1 : Number(searchParams.get('day')) || 0;

@@ -152,7 +152,8 @@ const CANNED = {
 const timeOf = (value) => String(value || '').replace('T', ' ').slice(0, 16);
 
 // The answer after a search: written only from what the flight service returned.
-function flightAnswer(call, result) {
+// closing: the last line (where the flights are and what to do with them).
+function flightAnswer(call, result, closing = 'The flights are shown below; use **Add to Trip** to save one to your trip.') {
     const { origin, destination, departDate } = JSON.parse(call.function.arguments);
     const route = `${origin} → ${destination}${departDate ? ` on ${departDate}` : ''}`;
     if (result.error || !result.flights?.length) {
@@ -170,31 +171,60 @@ function flightAnswer(call, result) {
         '',
         `The cheapest is **${cheapest.airline} ${cheapest.flight_number}** at **$${cheapest.price_usd.toFixed(2)}**${times} (${stops}).`,
         '',
-        'The flights are shown below; use **Add to Trip** to save one to your trip.',
+        closing,
     ].join('\n');
 }
 
+// "... and add it to my trip": the traveler wants the found flight on their trip.
+const wantsToAdd = (question) => /\b(add|put|save|book)\b[\s\S]*\b(trip|itinerary)\b/i.test(question);
+
+// The tool calls made so far, each with its parsed result: [{ call, result }].
+function toolHistory(messages) {
+    const calls = new Map();
+    for (const m of messages) for (const c of (m.role === 'assistant' && m.tool_calls) || []) calls.set(c.id, c);
+    return messages
+        .filter((m) => m.role === 'tool' && calls.has(m.tool_call_id))
+        .map((m) => ({ call: calls.get(m.tool_call_id), result: JSON.parse(m.content) }));
+}
+const lastOf = (history, name) => [...history].reverse().find((h) => h.call.function.name === name);
+const offers = (tools, name) => (tools || []).some((t) => t.function?.name === name);
+const toolCall = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+
 // A stand-in for the model call in agent.js: takes { messages, tools, tool_choice }, returns { content, tool_calls }.
+// Like the real model it may chain both tools: search_flights, then add_flight_to_trip (which only proposes).
 function mockCompletion() {
-    return async ({ messages, tool_choice }) => {
-        const last = messages[messages.length - 1];
-        // Second turn: the search ran, so answer from its result.
-        if (last.role === 'tool') {
-            const assistant = [...messages].reverse().find((m) => m.role === 'assistant' && m.tool_calls);
-            return { content: flightAnswer(assistant.tool_calls[0], JSON.parse(last.content)) };
+    return async ({ messages, tools, tool_choice }) => {
+        const { question, topic, trip } = readPrompt(messages.find((m) => m.role === 'user')?.content);
+        const history = toolHistory(messages);
+        const search = lastOf(history, 'search_flights');
+        const add = lastOf(history, 'add_flight_to_trip');
+
+        // After the proposal: say what was found and that the traveler has to confirm it (or why that was not possible).
+        if (add && search) {
+            const closing = add.result.error
+                ? `I couldn't set it up for your trip: ${add.result.error}. You can still use **Add to Trip** on a flight below.`
+                : "I've prepared it for your trip: **confirm it in the card below** to add it. Nothing is added until you do.";
+            return { content: flightAnswer(search.call, search.result, closing) };
+        }
+        // After a search: propose the cheapest flight if the traveler asked to add one, otherwise answer.
+        if (search) {
+            const [cheapest] = search.result.flights || [];
+            if (cheapest && wantsToAdd(question) && tool_choice !== 'none' && offers(tools, 'add_flight_to_trip')) {
+                return { content: '', tool_calls: [toolCall('mock-call-2', 'add_flight_to_trip', { flight_id: cheapest.id })] };
+            }
+            return { content: flightAnswer(search.call, search.result) };
         }
 
-        const { question, topic, trip } = readPrompt(messages.find((m) => m.role === 'user')?.content);
         const subject = subjectOf(question, topic);
         const airports = findAirports(question);
         const date = (question.match(/\b\d{4}-\d{2}-\d{2}\b/) || [])[0];
 
         if (subject === 'flights' && airports.length === 2 && tool_choice !== 'none') {
             const args = { origin: airports[0], destination: airports[1], ...(date && { departDate: date }) };
-            return { content: '', tool_calls: [{ id: 'mock-call-1', type: 'function', function: { name: 'search_flights', arguments: JSON.stringify(args) } }] };
+            return { content: '', tool_calls: [toolCall('mock-call-1', 'search_flights', args)] };
         }
         return { content: CANNED[subject](trip?.destination, trip).join('\n') };
     };
 }
 
-module.exports = { isMockMode, mockCompletion, readPrompt, findAirports, subjectOf, CANNED };
+module.exports = { isMockMode, mockCompletion, readPrompt, findAirports, subjectOf, wantsToAdd, CANNED };

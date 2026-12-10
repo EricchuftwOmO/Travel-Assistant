@@ -48,9 +48,12 @@ test('search_flights arguments: codes upper-cased, empty values dropped, bad val
 
 test('the advice result: an answer, known tool steps and at most 5 flights', () => {
     const flight = { id: 1, airline: 'ANA', flight_number: 'NH 177', origin: 'SEA', destination: 'HND', price: '912.00', depart_local: '2027-01-28 19:40' };
-    const ok = AgentResult.parse({ content: ' Hi ', steps: [{ tool: 'search_flights', summary: 'Searched', count: 1 }], flights: [flight] });
+    const ok = AgentResult.parse({ content: ' Hi ', steps: [{ tool: 'search_flights', summary: 'Searched', count: 1 }], flights: [flight], pending_action: null });
     assert.equal(ok.content, 'Hi');
     assert.equal(ok.flights[0].depart_local, '2027-01-28 19:40'); // extra fields are kept for the cards
-    assert.equal(AgentResult.safeParse({ content: 'x', steps: [{ tool: 'drop_table', summary: 'x', count: 0 }], flights: [] }).success, false);
-    assert.equal(AgentResult.safeParse({ content: 'x', steps: [], flights: Array(6).fill(flight) }).success, false);
+    assert.equal(AgentResult.safeParse({ content: 'x', steps: [{ tool: 'drop_table', summary: 'x', count: 0 }], flights: [], pending_action: null }).success, false);
+    assert.equal(AgentResult.safeParse({ content: 'x', steps: [], flights: Array(6).fill(flight), pending_action: null }).success, false);
+    const pending = { type: 'add_flight_to_trip', trip_id: 1, trip_title: 'Japan Trip', flight, summary: 'Add ANA NH 177 to Japan Trip' };
+    assert.equal(AgentResult.safeParse({ content: 'x', steps: [], flights: [flight], pending_action: pending }).success, true);
+    assert.equal(AgentResult.safeParse({ content: 'x', steps: [], flights: [], pending_action: { ...pending, type: 'delete_trip' } }).success, false);
 });

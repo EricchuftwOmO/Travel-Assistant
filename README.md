@@ -6,7 +6,7 @@ TCSS 559 Autumn 2026. A travel-planning app: a React frontend and small services
 - **User service**: accounts, login, Sign in with Google and profiles, as a **REST** API. The only service that handles tokens.
 - **Trip service**: trips, flights attached to trips, day-by-day itineraries, places.
 - **Flight, hotel, car-rental and activity services**: CRUD, filters, PostgreSQL, Redis cache.
-- **LLM service** (the AI part): an AI assistant that can search flights (tool calling) and pre-trip notes for a trip (a fixed chain).
+- **LLM service** (the AI part): an AI assistant that can search flights and propose adding one to your trip, which you confirm (tool calling) and pre-trip notes for a trip (a fixed chain).
 - **API gateway**: single entry point on port 8080. Serves the **GraphQL** API the frontend uses, asks the user service to check login tokens, and routes REST requests.
 
 ## Run

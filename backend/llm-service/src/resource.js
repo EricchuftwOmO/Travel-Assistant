@@ -22,6 +22,7 @@ module.exports = {
         source: { type: 'enum', values: ['llm', 'stub', 'user'], readOnly: true, description: 'llm = model answer, stub = sample answer from mock mode (AI_MOCK=true or no API key), user = content supplied by the caller' },
         tool_steps: { type: 'text', readOnly: true, description: 'JSON list of the tool calls the model made, e.g. [{"tool":"search_flights","summary":"Searched flights SEA → NRT on 2026-12-25 (live): 7 found","count":7}]' },
         flights: { type: 'text', readOnly: true, description: 'JSON list of the flights the searches found (cheapest first, at most 5), for the app to show as cards' },
+        pending_action: { type: 'text', readOnly: true, description: 'JSON of a change the assistant proposed and the user has to confirm, e.g. {"type":"add_flight_to_trip","trip_id":1,"trip_title":"Japan Trip","flight":{...},"summary":"Add ANA NH 177 (SEA → HND, $912.00) to Japan Trip"}. Nothing has been changed.' },
     },
     filters: [
         { param: 'userId', column: 'user_id', op: 'eq', description: "User's ID" },

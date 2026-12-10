@@ -145,7 +145,11 @@ before(async () => {
                 generated_at: '2026-11-21T00:00:00.000Z', notes: [{ category: 'itinerary', priority: 'high', title: 'Too early', detail: 'Move it.', day: 1, item_id: 9 }] });
         }
         if (req.method === 'POST' && pathname === '/api/advice') {
-            return json(res, 201, { ...ADVICE, id: 2, ...body, content: 'Pack layers.', source: 'stub' });
+            // "... add it to my trip": the LLM service proposed a change (stored as JSON text) for the user to confirm.
+            const pending = /add/i.test(body.prompt)
+                ? JSON.stringify({ type: 'add_flight_to_trip', trip_id: 1, trip_title: 'Tokyo', flight: FLIGHT, summary: 'Add ANA NH 177 (SEA → HND, $912.00) to Tokyo' })
+                : null;
+            return json(res, 201, { ...ADVICE, id: 2, ...body, content: 'Pack layers.', source: 'stub', pending_action: pending });
         }
         json(res, 404, { error: { code: 'NOT_FOUND', message: 'not found' } });
     });
@@ -562,6 +566,16 @@ test('advice: the user id comes from the user service, never from the client', a
     assert.equal(asked.errors, undefined);
     assert.deepEqual(asked.data.askAdvice, { id: '2', content: 'Pack layers.', source: 'stub', tripId: '1' });
     assert.deepEqual(seen.find((r) => r.service === 'llm').body, { user_id: '7', trip_id: 1, topic: 'packing', prompt: 'What to pack?' });
+
+    // A proposed change comes back for the confirm card; nothing was added (no call to the trip service).
+    seen.length = 0;
+    const proposed = await gql('mutation { askAdvice(tripId: 1, prompt: "Find SEA to HND and add it to my trip") { pendingAction { type tripId tripTitle summary flight { id flightNumber } } } }');
+    assert.equal(proposed.errors, undefined);
+    assert.deepEqual(proposed.data.askAdvice.pendingAction, { type: 'add_flight_to_trip', tripId: '1', tripTitle: 'Tokyo',
+        summary: 'Add ANA NH 177 (SEA → HND, $912.00) to Tokyo', flight: { id: '1', flightNumber: 'NH 177' } });
+    assert.equal(seen.filter((r) => r.service === 'trip').length, 0);
+    const plain = await gql('mutation { askAdvice(prompt: "What to pack?") { pendingAction { type } } }');
+    assert.equal(plain.data.askAdvice.pendingAction, null);
 
     // The schema has no way to pass a user id at all
     const forged = await gql('mutation { askAdvice(userId: "99", prompt: "x") { id } }');

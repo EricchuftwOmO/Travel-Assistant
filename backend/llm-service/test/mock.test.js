@@ -2,7 +2,7 @@
 
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { isMockMode, readPrompt, findAirports, subjectOf, CANNED } = require('../src/mock');
+const { isMockMode, readPrompt, findAirports, subjectOf, wantsToAdd, CANNED } = require('../src/mock');
 const { generateAdvice } = require('../src/llm');
 
 const saved = {};
@@ -118,4 +118,30 @@ test('catalog flights (UTC times only) are named without times, which the cards 
     const answer = await generateAdvice({ topic: 'general', prompt: 'Flights from Seattle to Tokyo' }, { fetchImpl: flightService(catalog) });
     assert.match(answer.content, /\*\*Alaska Airlines AS 21\*\* at \*\*\$845\.50\*\* \(nonstop\)/);
     assert.doesNotMatch(answer.content, /departing/);
+});
+
+test('"... and add it to my trip": the mock searches, then proposes the cheapest flight for the open trip', async () => {
+    delete process.env.GROQ_API_KEY;
+    assert.equal(wantsToAdd('Find flights from SEA to HND and add the cheapest to my trip'), true);
+    assert.equal(wantsToAdd('Find flights from SEA to HND'), false);
+    const answer = await generateAdvice(
+        { topic: 'general', prompt: 'Find flights from SEA to HND on 2027-01-28 and add the cheapest to my trip' + TRIP_NOTE, userId: '1', tripId: 3 },
+        { fetchImpl: flightService(FLIGHTS), getTrip: async () => ({ trip: { id: 3, title: 'Winter trip', role: 'owner' } }) },
+    );
+    assert.equal(answer.source, 'stub');
+    const pending = JSON.parse(answer.pending_action);
+    assert.equal(pending.flight.id, 7); // the cheapest
+    assert.equal(pending.trip_title, 'Winter trip');
+    assert.deepEqual(JSON.parse(answer.tool_steps).map((s) => s.tool), ['search_flights', 'add_flight_to_trip']);
+    assert.match(answer.content, /confirm it in the card below/);
+});
+
+test('the mock says why it could not propose (no trip open) and leaves Add to Trip to the user', async () => {
+    delete process.env.GROQ_API_KEY;
+    const answer = await generateAdvice(
+        { topic: 'general', prompt: 'Find flights from SEA to HND and add the cheapest to my trip', userId: '1' },
+        { fetchImpl: flightService(FLIGHTS), getTrip: async () => ({ error: 'unused' }) },
+    );
+    assert.equal(answer.pending_action, null);
+    assert.match(answer.content, /couldn't set it up for your trip: no trip is open/);
 });
