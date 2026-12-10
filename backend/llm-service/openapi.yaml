@@ -84,6 +84,13 @@ paths:
                       prompt: { type: integer }
                       completion: { type: integer }
                       total: { type: integer }
+                  validation:
+                    type: object
+                    description: Model output checked against its zod schema, and the one retry the service then makes
+                    properties:
+                      invalid: { type: integer, description: Replies that failed validation }
+                      retried: { type: integer, description: Times the model was asked once more }
+                      recovered: { type: integer, description: Retries whose answer passed }
                   features:
                     type: array
                     items:
@@ -321,9 +328,10 @@ paths:
       description: 'A fixed chain: the code calls the User service (GET /api/users/me, for the home country) and
         the Trip service (the trip, its flights and every day''s places) in a set order, checks the plan itself
         (places planned before the flight lands, empty days), then asks the language model once, with no tools,
-        for notes as JSON. The code checks that JSON (categories, days and item ids must match the trip) and
-        always keeps its own findings. Without GROQ_API_KEY, or when the model fails or answers badly, the notes
-        come from rules over the same data (source "stub"). Nothing is saved. Needs X-User-Id (set by the gateway)
+        for notes as JSON. The code validates that JSON with a zod schema and against the trip (days and item ids
+        must exist). If nothing usable is left, or more notes were dropped than kept, it asks the model once more
+        with the problems listed and uses the reply with more valid notes. It always keeps its own findings. In mock mode (AI_MOCK=true, or no GROQ_API_KEY), when the model call fails, or when
+        the second reply is invalid too, the notes come from rules over the same data (source "stub"). Nothing is saved. Needs X-User-Id (set by the gateway)
         and the caller''s Authorization header (passed on to the User service).'
       parameters:
         - name: X-User-Id

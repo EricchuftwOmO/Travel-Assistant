@@ -63,16 +63,25 @@ const asToken = (ctx, serviceName, request) =>
     upstream(ctx, serviceName, { ...request, headers: ctx.authorization ? { Authorization: ctx.authorization } : {} });
 
 // Other services trust the gateway: it asks the user service who the caller is, then sends X-User-Id.
-async function requireUserId(ctx) {
-    let userId;
+async function requireIdentity(ctx) {
+    let identity;
     try {
-        userId = await ctx.userId();
+        identity = await ctx.identity();
     } catch (err) {
         if (err instanceof GatewayError) throw fail(err.message, err.code);
         throw err;
     }
-    if (userId === null) throw fail('A valid bearer token is required', 'UNAUTHENTICATED', 401);
-    return userId;
+    if (identity === null) throw fail('A valid bearer token is required', 'UNAUTHENTICATED', 401);
+    return identity;
+}
+
+const requireUserId = async (ctx) => (await requireIdentity(ctx)).userId;
+
+// Role-based access: signed out is 401 UNAUTHENTICATED, signed in without the role is 403 FORBIDDEN.
+async function requireRole(ctx, role, message) {
+    const identity = await requireIdentity(ctx);
+    if (identity.role !== role) throw fail(message || `Only ${role}s can do this`, 'FORBIDDEN', 403);
+    return identity;
 }
 
 async function asUser(ctx, serviceName, request) {
@@ -84,9 +93,10 @@ async function asUser(ctx, serviceName, request) {
 const asUserMutation = (ctx, serviceName, request) => asUser(ctx, serviceName, { ...request, notFound: 'error' });
 
 // Memoised per request: the user service is asked at most once, however many fields need a login.
-function userIdLoader(config, authorization, requestId) {
+// Resolves to { userId, role } or null.
+function identityLoader(config, authorization, requestId) {
     let pending;
     return () => (pending ??= validateToken(config, authorization, requestId));
 }
 
-module.exports = { upstream, upstreamGet, asToken, asUser, asUserMutation, requireUserId, userIdLoader, fail };
+module.exports = { upstream, upstreamGet, asToken, asUser, asUserMutation, requireUserId, requireRole, identityLoader, fail };

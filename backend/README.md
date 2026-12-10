@@ -65,7 +65,10 @@ sees the results, and decides what to do next. At most 2 searches per question (
 and when the 45 s time budget runs low, it must answer. The tool only reads (GET /api/flights on the flight service);
 the model is told today's date and must only quote flights from the results. The answer is saved with `tool_steps`
 and up to 5 `flights` (JSON), which GraphQL returns as `steps` and `flights`. The chat shows them as cards; adding
-one to a trip needs the user to pick a trip and confirm. In mock mode (`AI_MOCK=true`, or no key) a mock
+one to a trip needs the user to pick a trip and confirm. Everything the model produces is validated with zod
+(`src/schemas.js`) before it is used: `search_flights` arguments before the flight service is called (an invalid call
+is not run; the model gets the problems back), the final answer (an empty or oversized answer is retried once, without
+tools, then the request fails with `502 LLM_UNAVAILABLE`), and the whole result before it is saved. In mock mode (`AI_MOCK=true`, or no key) a mock
 (`src/mock.js`) takes the model's place in the same chain: it searches flights when a question names two airports and
 otherwise gives a realistic sample answer for the subject asked about (source `stub`).
 
@@ -113,9 +116,12 @@ Errors: `{ "error": { "code", "message", "details" } }`. A `400` lists every bad
 - `POST /api/advice/trip-notes` (`src/notes.js`, GraphQL `tripNotes`) is a **fixed chain** for pre-trip notes. The
   code calls the user service (`/api/users/me`, home country) and the trip service (trip, flights, each day's
   places) in a set order, checks the plan itself (places before the flight lands, empty days), asks Groq once with
-  **no tools** for JSON notes, then checks that JSON (categories, days and item ids must match the trip) and keeps
-  its own findings. Without a key, or when the model fails or answers badly, the notes come from rules over the
-  same data (`source: "stub"`). Nothing is saved.
+  **no tools** for JSON notes, then validates that JSON with a zod schema (`src/schemas.js`) and against the trip
+  (days and item ids must exist; bad notes are dropped). If nothing usable is left, or more notes were dropped than
+  kept, it sends the reply back to the model **once** with the problems listed and uses the reply with more valid
+  notes. It always keeps its own findings. In mock mode, when the model call fails,
+  or when the second reply is invalid too, the notes come from rules over the same data (`source: "stub"`).
+  Nothing is saved. Invalid replies, retries and retries that passed are counted in `GET /metrics` (`validation`).
 
 ## Changing a service
 

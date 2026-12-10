@@ -44,6 +44,18 @@ ALTER TABLE users ALTER COLUMN first_name SET NOT NULL;
 UPDATE users SET last_name = '' WHERE last_name IS NULL;
 ALTER TABLE users ALTER COLUMN last_name SET NOT NULL, ALTER COLUMN last_name SET DEFAULT '';
 
+-- Roles: "user" for everyone, "admin" for the accounts that may see the system dashboard. Nobody can change
+-- their own role through the API; it is set here or in the database. When the column is first added to an older
+-- database, the demo admin (Alice, as in seed.sql) gets the role, so existing sample data needs no reset.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'role') THEN
+    ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin'));
+    UPDATE users SET role = 'admin' WHERE email = 'alice@example.com';
+  END IF;
+END $$;
+
 -- Travel Preferences tab. One row per user, created the first time they save preferences.
 CREATE TABLE IF NOT EXISTS travel_preferences (
   user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

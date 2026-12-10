@@ -107,7 +107,8 @@ paths:
     get:
       tags: [Auth]
       summary: Check a bearer token (used by the gateway)
-      description: 200 when the token verifies and the account still exists. Does no profile lookups.
+      description: 200 when the token verifies and the account still exists, with the account's role (read from the
+        database each time, so a changed role counts at once). Does no profile lookups.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -118,6 +119,7 @@ paths:
                 type: object
                 properties:
                   userId: { type: integer, example: 1 }
+                  role: { type: string, enum: [user, admin], example: user }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /api/users/me:
     get:
@@ -316,6 +318,10 @@ components:
         lastName: { type: string, example: Chen }
         name: { type: string, example: Alice Chen }
         email: { type: string, example: alice@example.com }
+        role:
+          type: string
+          enum: [user, admin]
+          description: admin may see the system dashboard. Read-only; it can't be changed through the API.
         gender: { type: string, nullable: true }
         dateOfBirth: { type: string, nullable: true, example: '2000-05-10' }
         phone: { type: string, nullable: true }

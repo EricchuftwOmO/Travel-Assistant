@@ -182,3 +182,98 @@ test('POST /trip-notes: 401 without a user, 400 for a bad trip id, 404 for anoth
         assert.equal((await down.post({ trip_id: 7 })).status, 502);
     } finally { await down.close(); }
 });
+
+// ---------- zod validation and the one retry ----------
+
+const { aiMetrics } = require('../src/metrics');
+const GOOD = JSON.stringify({ notes: [{ category: 'culture', priority: 'medium', title: 'Queue politely', detail: 'People line up for the MRT.', day: null, item_id: null }] });
+
+test('an invalid reply is sent back once with its problems; a valid second reply is used (source llm)', async () => {
+    const before = aiMetrics.snapshot().validation;
+    const sent = [];
+    const replies = [JSON.stringify({ notes: [{ category: 'parties', title: '', detail: 'x', day: 9 }] }), GOOD];
+    const complete = async (messages) => { sent.push(messages); return replies.shift(); };
+    const app = await start({ fetchImpl: fakeServices().fetchImpl, complete });
+    try {
+        const body = await (await app.post({ trip_id: 7 })).json();
+        assert.equal(body.source, 'llm');
+        assert.ok(body.notes.some((n) => n.title === 'Queue politely'));
+        assert.equal(sent.length, 2);
+        const retry = sent[1];
+        assert.equal(retry.length, 4); // system, facts, the bad reply, the problems
+        assert.equal(retry[2].role, 'assistant');
+        assert.match(retry[3].content, /did not pass validation/);
+        assert.match(retry[3].content, /notes\.0\.category: must be one of/);
+        assert.match(retry[3].content, /notes\.0\.title: is empty/);
+        const after = aiMetrics.snapshot().validation;
+        assert.deepEqual([after.invalid - before.invalid, after.retried - before.retried, after.recovered - before.recovered], [1, 1, 1]);
+    } finally { await app.close(); }
+});
+
+test('two invalid replies: no third try, the rules answer (source stub)', async () => {
+    let calls = 0;
+    const complete = async () => { calls += 1; return 'Sure! Here are your notes: ...'; };
+    const app = await start({ fetchImpl: fakeServices().fetchImpl, complete });
+    try {
+        const body = await (await app.post({ trip_id: 7 })).json();
+        assert.equal(body.source, 'stub');
+        assert.equal(calls, 2);
+    } finally { await app.close(); }
+});
+
+test('a failed model call is not retried as invalid output (the rules answer at once)', async () => {
+    let calls = 0;
+    const complete = async () => { calls += 1; throw Object.assign(new Error('Rate limit reached'), { status: 429 }); };
+    const app = await start({ fetchImpl: fakeServices().fetchImpl, complete });
+    try {
+        const body = await (await app.post({ trip_id: 7 })).json();
+        assert.equal(body.source, 'stub');
+        assert.equal(calls, 1);
+    } finally { await app.close(); }
+});
+
+const note = (title) => ({ category: 'culture', priority: 'medium', title, detail: 'Some detail.', day: null, item_id: null });
+const untitled = { category: 'weather', priority: 'low', detail: 'No title here.' };
+
+test('an incomplete reply (more notes dropped than kept) is retried; the reply with more valid notes is used', async () => {
+    const sent = [];
+    const replies = [
+        JSON.stringify({ notes: [note('Only one'), untitled, untitled, untitled] }),
+        JSON.stringify({ notes: [note('One'), note('Two'), note('Three')] }),
+    ];
+    const complete = async (messages) => { sent.push(messages); return replies.shift(); };
+    const app = await start({ fetchImpl: fakeServices().fetchImpl, complete });
+    try {
+        const body = await (await app.post({ trip_id: 7 })).json();
+        assert.equal(sent.length, 2);
+        assert.match(sent[1][3].content, /notes\.1\.title: is missing/);
+        assert.equal(body.source, 'llm');
+        assert.deepEqual(['One', 'Two', 'Three'].map((t) => body.notes.some((n) => n.title === t)), [true, true, true]);
+        assert.ok(!body.notes.some((n) => n.title === 'Only one'));
+    } finally { await app.close(); }
+});
+
+test('a reply with a few bad notes is kept without a retry', async () => {
+    let calls = 0;
+    const complete = async () => { calls += 1; return JSON.stringify({ notes: [note('A'), note('B'), untitled] }); };
+    const app = await start({ fetchImpl: fakeServices().fetchImpl, complete });
+    try {
+        const body = await (await app.post({ trip_id: 7 })).json();
+        assert.equal(calls, 1);
+        assert.equal(body.source, 'llm');
+    } finally { await app.close(); }
+});
+
+test('when the retry call fails, the valid notes of the first reply are still used', async () => {
+    const replies = [JSON.stringify({ notes: [note('Kept'), untitled, untitled] })];
+    const complete = async () => {
+        if (replies.length) return replies.shift();
+        throw new Error('Connection error.');
+    };
+    const app = await start({ fetchImpl: fakeServices().fetchImpl, complete });
+    try {
+        const body = await (await app.post({ trip_id: 7 })).json();
+        assert.equal(body.source, 'llm');
+        assert.ok(body.notes.some((n) => n.title === 'Kept'));
+    } finally { await app.close(); }
+});

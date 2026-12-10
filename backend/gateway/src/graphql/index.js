@@ -6,7 +6,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { createSchema, createYoga } = require('graphql-yoga');
 const { resolvers } = require('./resolvers');
-const { userIdLoader } = require('./upstream');
+const { identityLoader } = require('./upstream');
 
 // A query that never ran (it does not parse, or does not fit the schema) has errors and no `data` at all.
 // That is a client error: HTTP 400. A field that fails while running stays 200 with `errors`, as GraphQL expects.
@@ -31,7 +31,7 @@ function createGraphql(config) {
         logging: 'warn',
         context: ({ req }) => {
             const authorization = req.get('Authorization') || '';
-            return { config, requestId: req.id, authorization, userId: userIdLoader(config, authorization, req.id) };
+            return { config, requestId: req.id, authorization, identity: identityLoader(config, authorization, req.id) };
         },
     });
 }

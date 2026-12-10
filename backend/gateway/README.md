@@ -66,6 +66,11 @@ Only the user service knows the JWT secret. For a REST route that needs a login,
 user service cannot be reached. On success the user id is forwarded to the owning service as `X-User-Id`;
 a client-sent `X-User-Id` is always removed.
 
+The user service also answers with the account's role (`user` or `admin`, read from its database on every check).
+GraphQL uses it for role-based access: `requireRole(ctx, 'admin')` in `src/graphql/upstream.js` gives
+`UNAUTHENTICATED` (401) when signed out and `FORBIDDEN` (403) for an account without the role. Today the
+`metrics` query (system dashboard) is the admin-only operation.
+
 - Public without a token: `POST /api/auth/register`, `/login`, `/google`, `/health`, `/api/health`, and `GET` on flights, hotels,
   car rentals and activities.
 - `/api/auth/*` and `/api/users/*` go straight to the user service, which checks the token on its own routes.
@@ -99,7 +104,7 @@ a client-sent `X-User-Id` is always removed.
 GraphQL resolver calls and login checks. A 5xx answer, a timeout or a service that is down is an error; a 4xx is
 counted apart (the client's mistake). It keeps 10-second buckets for the last 10 minutes and totals since start.
 
-The GraphQL query `metrics` (sign-in required) returns these counts together with the LLM Service's AI usage
+The GraphQL query `metrics` (admins only: a regular account gets `FORBIDDEN`, 403) returns these counts together with the LLM Service's AI usage
 (`GET /metrics` there: requests, how they were answered, latency, tokens and failed model calls). If the LLM Service
 is down the traffic is still returned, with `ai: null` and the reason in `aiError`. The frontend's Dashboard page
 asks for it every 5 seconds.

@@ -16,7 +16,8 @@ function isPublic(method, path) {
     return PUBLIC_RULES.some((r) => r.methods.includes(method) && r.pattern.test(path));
 }
 
-// Returns the user id for a valid token, or null for a missing, bad or expired one.
+// Returns { userId, role } for a valid token, or null for a missing, bad or expired one.
+// role is "user" or "admin"; an older user service that sends no role counts as "user".
 // Throws a GatewayError when the user service cannot be asked (502 / 504).
 async function validateToken(config, authorization, requestId) {
     if (!/^Bearer\s+\S+$/.test(authorization || '')) return null;
@@ -40,8 +41,9 @@ async function validateToken(config, authorization, requestId) {
 
     if (res.status === 401) return null;
     if (!res.ok) throw new GatewayError(502, 'UPSTREAM_UNAVAILABLE', `user service returned ${res.status}`);
-    const { userId } = await res.json().catch(() => ({}));
-    return Number.isInteger(userId) ? userId : null;
+    const { userId, role } = await res.json().catch(() => ({}));
+    if (!Number.isInteger(userId)) return null;
+    return { userId, role: role === 'admin' ? 'admin' : 'user' };
 }
 
 function requireLogin(config) {
@@ -54,12 +56,12 @@ function requireLogin(config) {
             return next();
         }
         try {
-            const userId = await validateToken(config, req.get('Authorization'), req.id);
-            if (userId === null) {
+            const identity = await validateToken(config, req.get('Authorization'), req.id);
+            if (identity === null) {
                 res.set('WWW-Authenticate', 'Bearer');
                 return sendError(res, 401, 'UNAUTHORIZED', 'A valid bearer token is required');
             }
-            req.headers['x-user-id'] = String(userId);
+            req.headers['x-user-id'] = String(identity.userId);
             next();
         } catch (err) {
             next(err);

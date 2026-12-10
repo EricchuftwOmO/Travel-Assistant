@@ -5,7 +5,7 @@ const db = require('./db');
 const PUBLIC_COLUMNS = `id,
   first_name AS "firstName", last_name AS "lastName",
   btrim(first_name || ' ' || last_name) AS name,
-  email, gender, to_char(date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth",
+  email, role, gender, to_char(date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth",
   phone, country, language, timezone,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"`;
 

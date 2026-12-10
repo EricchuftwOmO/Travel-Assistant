@@ -66,7 +66,7 @@ export async function gql(query, variables, { keepSession = false } = {}) {
   return data.data;
 }
 
-const USER_FIELDS = 'id name firstName lastName email createdAt';
+const USER_FIELDS = 'id name firstName lastName email role createdAt';
 
 export const userApi = {
   me: () => gql(`query { me { ${USER_FIELDS} } }`).then((d) => d.me),
@@ -331,6 +331,7 @@ export const metricsApi = {
             outcomes { ${OUTCOME_FIELDS} }
             modelCalls { total failed rateLimited timeout other }
             tokens { prompt completion total }
+            validation { invalid retried recovered }
             features { feature requests avgMs tokens outcomes { ${OUTCOME_FIELDS} } }
             series { t requests failures tokens }
           }

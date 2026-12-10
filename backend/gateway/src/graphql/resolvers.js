@@ -1,7 +1,7 @@
 // One function per field that needs code. Fields without a resolver use the default: parent[fieldName].
 // The services return snake_case fields, so each type maps them to the camelCase names in schema.graphql.
 
-const { upstream, upstreamGet, asToken, asUser, asUserMutation, requireUserId } = require('./upstream');
+const { upstream, upstreamGet, asToken, asUser, asUserMutation, requireUserId, requireRole } = require('./upstream');
 
 const snake = (s) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const pick = (field) => (parent) => parent[field];
@@ -114,11 +114,12 @@ const resolvers = {
             });
         },
 
+        // Admins only (403 FORBIDDEN for other accounts): it shows every service's traffic.
         // Two sources: the gateway's own traffic counts and the LLM Service's AI usage. The dashboard asks every
         // few seconds, so the call to /metrics is not itself counted as LLM traffic. Without the LLM Service
         // the traffic is still returned, with ai null and the reason in aiError.
         metrics: async (_p, _a, ctx) => {
-            await requireUserId(ctx);
+            await requireRole(ctx, 'admin', 'Only admins can see the system dashboard');
             const traffic = ctx.config.metrics.snapshot();
             const llm = ctx.config.services.llm;
             try {
@@ -273,6 +274,8 @@ const resolvers = {
 
     // The REST user has these nested objects already; the fallback covers a user without them.
     User: {
+        // An older user service sends no role: a regular user.
+        role: (u) => (u.role === 'admin' ? 'admin' : 'user'),
         languageSettings: (u) => u.languageSettings ?? { language: u.language, timezone: u.timezone },
         travelPreferences: (u) => u.travelPreferences ?? { budgetLevel: null, travelStyles: [] },
     },

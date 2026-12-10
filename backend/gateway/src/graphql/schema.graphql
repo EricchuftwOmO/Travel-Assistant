@@ -91,7 +91,7 @@ type Query {
   tripNotes(tripId: ID!): TripNotes!
 
   """
-  Live traffic and AI usage for the analytics dashboard (sign-in required). Combines two sources: the gateway's
+  Live traffic and AI usage for the analytics dashboard (admins only: others get FORBIDDEN). Combines two sources: the gateway's
   own count of the calls it makes to each service, and the LLM Service's AI usage (its GET /metrics).
   Counts are kept in memory, so they start again when the gateway or the LLM Service restarts.
   """
@@ -226,6 +226,8 @@ type User {
   phone: String
   country: String
   email: String!
+  "admin may see the system dashboard (the metrics query). Read-only."
+  role: UserRole!
   createdAt: String!
   languageSettings: LanguageSettings!
   travelPreferences: TravelPreferences!
@@ -509,6 +511,8 @@ input ExpenseInput {
 
 enum AdviceTopic { general packing food safety budget itinerary }
 enum AdviceSource { llm stub user }
+"An account's role"
+enum UserRole { user admin }
 
 type Advice {
   id: ID!
@@ -658,6 +662,8 @@ type AiUsage {
   p95Ms: Float
   modelCalls: AiModelCalls!
   tokens: AiTokens!
+  "Model output checked against its zod schema (null from an older LLM Service)"
+  validation: AiValidation
   features: [AiFeatureUsage!]!
   "Requests, failures (failed or fallback) and tokens per bucket, oldest first"
   series: [AiPoint!]!
@@ -683,6 +689,16 @@ type AiModelCalls {
   rateLimited: Int!
   timeout: Int!
   other: Int!
+}
+
+"Model output that failed its schema, and the one retry the service then makes"
+type AiValidation {
+  "Replies that failed validation"
+  invalid: Int!
+  "Times the model was asked once more, with the problems listed"
+  retried: Int!
+  "Retries whose answer passed"
+  recovered: Int!
 }
 
 type AiTokens {

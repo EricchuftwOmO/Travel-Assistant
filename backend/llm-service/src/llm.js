@@ -6,6 +6,7 @@ const { HttpError } = require('./errors');
 const { isMockMode, mockCompletion } = require('./mock');
 const { runAgent } = require('./agent');
 const { aiMetrics } = require('./metrics');
+const { AgentResult, describeIssues } = require('./schemas');
 
 const MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-20b';
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 30000;
@@ -40,13 +41,16 @@ async function generateAdvice({ topic, prompt }, { complete, fetchImpl } = {}) {
 
     try {
         // A tool-calling chain: the model may search flights (up to the cap) before it answers.
-        const { content, steps, flights } = await runAgent({
+        const result = await runAgent({
             prompt: `Topic: ${topic}\nQuestion: ${prompt}`,
             complete: complete || (mock ? mockCompletion() : groqCompletion()),
             flightServiceUrl: FLIGHT_SERVICE_URL,
             fetchImpl,
         });
-        if (!content) throw new Error('empty reply');
+        // The whole result must pass its schema before it is saved and shown (zod, schemas.js).
+        const checked = AgentResult.safeParse(result);
+        if (!checked.success) throw new Error(`the answer failed validation: ${describeIssues(checked.error).join('; ')}`);
+        const { content, steps, flights } = checked.data;
         done(mock ? 'stub' : 'llm');
         return {
             content,

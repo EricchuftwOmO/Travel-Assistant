@@ -16,6 +16,21 @@ function RequireLogin({ children }) {
   return children;
 }
 
+// Admin-only pages. Hiding the link is only for convenience: the gateway refuses the data (403) to anyone else.
+function RequireAdmin({ children }) {
+  const { user } = useAuth();
+  if (user.role === 'admin') return children;
+  return (
+    <div className="page">
+      <div className="card forbidden">
+        <h1>Admins only</h1>
+        <p className="muted">The system dashboard is only for administrators. Your account doesn't have access.</p>
+        <NavLink to="/trips" className="btn btn-primary">Back to My Trips</NavLink>
+      </div>
+    </div>
+  );
+}
+
 function Header() {
   const { user, logout } = useAuth();
   return (
@@ -28,7 +43,7 @@ function Header() {
           <nav className="nav">
             <NavLink to="/flights">Flight Search</NavLink>
             <NavLink to="/trips">My Trips</NavLink>
-            <NavLink to="/dashboard">Dashboard</NavLink>
+            {user.role === 'admin' && <NavLink to="/dashboard">Dashboard</NavLink>}
           </nav>
         )}
         {user && (
@@ -59,7 +74,7 @@ export default function App() {
           <Route path="/trips" element={<RequireLogin><MyTripsPage /></RequireLogin>} />
           <Route path="/trips/:tripId" element={<RequireLogin><TripDetailsPage /></RequireLogin>} />
           <Route path="/profile" element={<RequireLogin><ProfilePage /></RequireLogin>} />
-          <Route path="/dashboard" element={<RequireLogin><DashboardPage /></RequireLogin>} />
+          <Route path="/dashboard" element={<RequireLogin><RequireAdmin><DashboardPage /></RequireAdmin></RequireLogin>} />
           <Route path="*" element={<Navigate to="/trips" replace />} />
         </Routes>
       </main>
