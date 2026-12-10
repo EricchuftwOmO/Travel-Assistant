@@ -1,91 +1,97 @@
 # Travel Assistant: architecture (current state)
 
-Diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub. Dashed boxes are planned, not built.
+Diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub. Dashed boxes are external APIs.
+A one-page picture of the same system is in [component-diagram.png](component-diagram.png) (source: `component-diagram.svg`).
 
 ## 1. Services
 
 ```mermaid
 flowchart TB
     client["CLIENT<br/>React app :5173"]
-    gateway["API GATEWAY :8080<br/>GraphQL API · login check via user service · routing · CORS · X-Request-Id · timeouts · /api/health"]
+    gateway["API GATEWAY :8080<br/>GraphQL at /graphql · REST proxy /api/* · login check via user service<br/>CORS · X-Request-Id · timeouts · /api/health"]
+    maps["GOOGLE MAPS JAVASCRIPT API<br/>map picker in Add place"]:::external
 
-    client --> gateway
+    client -->|"GraphQL + Bearer JWT"| gateway
+    client -.->|"from the browser"| maps
 
-    subgraph planned["Planned, not built yet"]
-        direction LR
-        budget["BUDGET SERVICE :3003"]:::planned
-    end
+    user["USER SERVICE :3009<br/>/api/auth (incl. Google) · /api/users<br/>(signs and validates JWTs)"]
+    trip["TRIP SERVICE :3001 (monolith)<br/>/api/trips (+ flights, itineraries, members, expenses, balances) · /api/places<br/>(trusts X-User-Id from the gateway)"]
 
-    user["USER SERVICE :3009<br/>/api/auth (incl. Google) · /api/users (REST)<br/>(signs and validates JWTs)"]
-    trip["TRIP SERVICE :3001<br/>/api/trips (+ flights, itineraries) · /api/places<br/>(trusts X-User-Id from the gateway)"]
-
-    gateway -->|"/api/auth, /api/users, GraphQL accounts"| user
+    gateway -->|"/api/auth, /api/users"| user
     gateway -->|"every protected request: GET /api/auth/validate"| user
     gateway -->|"/api/trips, /api/places"| trip
     user -->|"delete account: DELETE /internal/my-data"| trip
     trip -->|"attach flight: GET /api/flights/:id"| flight
-    gateway -.->|"/api/budget"| budget
 
     subgraph search["Search services (PostgreSQL + Redis cache)"]
-        flight["FLIGHT SERVICE :3004<br/>/api/flights"]
+        flight["FLIGHT SERVICE :3004<br/>/api/flights (catalog + live search)"]
         hotel["HOTEL SERVICE :3005<br/>/api/hotels"]
         car["CAR RENTAL SERVICE :3006<br/>/api/car-rentals"]
         activity["ACTIVITY SERVICE :3007<br/>/api/activities"]
     end
 
-    llm["LLM SERVICE :3008<br/>/api/advice<br/>(Advice)"]
+    llm["LLM SERVICE :3008<br/>/api/advice: AI assistant (2 tools)<br/>/api/advice/trip-notes: pre-trip notes (fixed chain)"]
 
-    gateway -->|"/api/flights"| flight
+    gateway -->|"/api/flights (20 s timeout)"| flight
     gateway -->|"/api/hotels"| hotel
     gateway -->|"/api/car-rentals"| car
     gateway -->|"/api/activities"| activity
-    gateway -->|"/api/advice (40 s timeout)"| llm
+    gateway -->|"/api/advice (60 s timeout)"| llm
 
     subgraph pg["PostgreSQL server (one database per service)"]
+        udb[("user_db")]
+        tdb[("trip_db")]
         fdb[("flight_db")]
         hdb[("hotel_db")]
         cdb[("car_rental_db")]
         adb[("activity_db")]
         ldb[("llm_db")]
-        tdb[("trip_db")]
     end
 
     redis[("REDIS<br/>GET cache, keys prefixed per service")]
 
+    user --> udb
+    trip --> tdb
     flight --> fdb
     hotel --> hdb
     car --> cdb
     activity --> adb
     llm --> ldb
-    trip --> tdb
 
     flight -.-> redis
     hotel -.-> redis
     car -.-> redis
     activity -.-> redis
 
-    groq["GROQ API<br/>(language model)"]
-    llm -->|"if GROQ_API_KEY is set"| groq
+    llm -->|"search_flights tool (at most 2 calls)"| flight
+    llm -->|"pre-trip notes: home country"| user
+    llm -->|"pre-trip notes: trip, flights, days<br/>add_flight_to_trip: read the trip as the caller"| trip
 
-    serpapi["SERPAPI<br/>(external, planned)"]:::planned
-    flight -.->|"planned: live results"| serpapi
-    hotel -.->|"planned: live results"| serpapi
+    groq["GROQ API<br/>language model openai/gpt-oss-20b"]:::external
+    serpapi["SERPAPI<br/>Google Flights, live one-way prices"]:::external
+    places["GOOGLE PLACES API (New)<br/>nearby places, locate a destination"]:::external
+    identity["GOOGLE IDENTITY<br/>Sign in with Google token"]:::external
 
-    llm -->|"search_flights tool"| flight
-    llm -->|"pre-trip notes"| user
-    llm -->|"pre-trip notes"| trip
+    llm -.->|"if GROQ_API_KEY is set"| groq
+    flight -.->|"timeout, retry, catalog fallback"| serpapi
+    trip -.->|"Add place map"| places
+    user -.->|"verify the ID token"| identity
 
-    classDef planned stroke-dasharray: 5 5,fill:#f4f4f4,color:#666
+    classDef external stroke-dasharray: 5 5,fill:#ffffff,color:#333
 ```
 
 Dotted arrows to Redis mean the cache is optional: if Redis is down, the services read
-from PostgreSQL instead.
+from PostgreSQL instead. (The LLM service has the same cache code, but Compose does not give it a `REDIS_URL`.)
+
+**The monolith is the Trip service.** Trips, flights on trips, day-by-day itineraries, places and shared expenses
+(members, expenses, balances and settlements) live in one PostgreSQL database and use transactions.
 
 **The AI component is the LLM service.** It has two chains, and calls other services directly (not through the gateway):
 - **Pre-trip notes (fixed chain):** the code reads the traveler from the User service and the trip from the Trip
   service, checks the plan, asks Groq once (no tools) for JSON notes and checks them. Nothing is saved.
-- **AI assistant (tool-calling chain):** Groq decides whether to call `search_flights` (the Flight service), at most
-  twice per question; the answer is saved in `llm_db`.
+- **AI assistant (tool-calling chain):** Groq decides which of two tools to call: `search_flights` (the Flight
+  service, at most twice per question) and `add_flight_to_trip`, which reads the trip from the Trip service as the
+  caller and only proposes the change; the user confirms it in the app. The answer is saved in `llm_db`.
 
 ## 2. Containers and ports
 
@@ -113,18 +119,18 @@ Only the gateway and the web app publish ports. Every other service is private t
 sequenceDiagram
     participant C as Client
     participant G as Gateway
-    participant S as Flight Service
+    participant S as Hotel Service
     participant R as Redis
     participant P as PostgreSQL
 
-    C->>G: GET /api/flights?origin=SEA
+    C->>G: GET /api/hotels?city=Tokyo
     G->>S: forward unchanged (+ X-Request-Id)
     S->>R: look up cached response
     alt cache hit
         R-->>S: cached JSON
         S-->>G: 200 (X-Cache: HIT)
     else cache miss, or Redis down
-        S->>P: SELECT ... WHERE origin = 'SEA'
+        S->>P: SELECT ... WHERE city = 'Tokyo'
         P-->>S: rows
         S->>R: store for 60 s (skipped if Redis is down)
         S-->>G: 200 (X-Cache: MISS)
@@ -133,7 +139,21 @@ sequenceDiagram
     Note over S,R: Any POST, PUT, PATCH or DELETE bumps a version number,<br/>so older cached responses are never served again.
 ```
 
-## 4. Asking the LLM for advice
+A flight search with a future `departDate` goes to SerpApi first (live Google Flights prices, saved to
+`flight_db`). If SerpApi has no key or still fails after one retry (timeouts, network errors, 5xx and 429 are retried), the service answers from its stored catalog and
+says so in the `X-Flight-Source: fallback` and `X-Flight-Notice` headers.
+
+## 4. The two AI chains
+
+### AI assistant (tool-calling chain)
+
+The model can call two tools. Both are allow-listed in `src/agent.js`, and the code runs every call after checking
+its arguments with zod (`src/schemas.js`); the model never calls an API itself.
+
+| Tool | What the code does | Changes data? |
+|---|---|---|
+| `search_flights(origin, destination, departDate?, maxPrice?)` | `GET /api/flights` on the Flight service (at most 2 per question) | no |
+| `add_flight_to_trip(flight_id, trip_id?)` | checks the flight came from this question's searches, reads the trip from the Trip service **as the caller**, and returns a pending action | no: only after the user confirms in the app |
 
 ```mermaid
 sequenceDiagram
@@ -141,26 +161,98 @@ sequenceDiagram
     participant G as Gateway
     participant L as LLM Service
     participant M as Groq
-    participant P as PostgreSQL
+    participant F as Flight Service
+    participant T as Trip Service
+    participant P as PostgreSQL (llm_db)
 
-    C->>G: POST /api/advice { user_id, topic, prompt }
-    G->>L: forward
-    alt "content" was sent
+    C->>G: GraphQL askAdvice(tripId, topic, prompt) + Bearer JWT
+    G->>L: POST /api/advice { user_id from the token, trip_id, topic, prompt }
+    alt "content" was sent (REST only)
         L->>P: INSERT (source = user)
-    else no GROQ_API_KEY
-        L->>P: INSERT placeholder (source = stub)
+    else mock mode (AI_MOCK=true or no GROQ_API_KEY)
+        L->>L: the mock takes the model's place in the same loop (searches flights if two airports are named,<br/>then proposes the cheapest if the question asks to add it to the trip)
+        L->>P: INSERT a realistic sample answer (source = stub)
     else normal case
-        L->>M: chat completion (topic + prompt)
-        alt model answers
-            M-->>L: advice text
-            L->>P: INSERT (source = llm)
+        L->>M: the question + the tools on offer
+        loop while the model asks for a tool (2 searches, 1 proposal, 45 s budget)
+            alt search_flights(origin, destination, departDate)
+                L->>F: GET /api/flights (live via SerpApi, or the catalog)
+                F-->>L: flights, cheapest first
+            else add_flight_to_trip(flight_id, trip_id?) (offered only after a search found flights)
+                L->>L: the flight must be one this question's searches found
+                L->>T: GET /api/trips/:id with X-User-Id = the caller
+                T-->>L: the trip (404 if it is not the caller's)
+                L->>L: owner only → pending_action (nothing is added)
+            end
+            L->>M: the result (or the problem, e.g. "only the owner can add flights")
+        end
+        alt model answers (zod: not empty, under 4000 characters, one retry)
+            M-->>L: final answer
+            L->>P: INSERT (source = llm, tool_steps, flights, pending_action)
         else model fails or times out
             L-->>G: 502 LLM_UNAVAILABLE
+            G-->>C: error (the chat shows Try again)
         end
     end
     L-->>G: 201 + saved record
-    G-->>C: 201 + Location header
+    G-->>C: Advice { content, steps, flights, pendingAction }
+
+    opt pendingAction is set: the chat shows Confirm and add / Cancel
+        Note over C: Cancel changes nothing
+        C->>G: Confirm → GraphQL attachFlight(tripId, flightId) + Bearer JWT
+        G->>T: POST /api/trips/:id/flights as the user (owner only, 409 if already there)
+        T-->>G: 201 trip flight
+        G-->>C: added, and the open trip page reloads
+    end
 ```
+
+**Human in the loop.** `add_flight_to_trip` is the only tool that would change data, so it stops at a proposal. The
+user's click on **Confirm and add** is what adds the flight, through the same `attachFlight` mutation and owner check
+as adding it by hand. Each tool call is logged with its time, e.g.
+`[agent] search_flights SEA → HND on 2027-01-10 -> 8 flights (1017 ms)`.
+
+What the code refuses, whatever the model asks for:
+- a `flight_id` that this question's searches did not find;
+- a trip the caller can't see (another user's), or a shared trip the caller doesn't own;
+- a second proposal in the same question, or any tool that is not on the list (e.g. `delete_trip`);
+- arguments that fail the zod schema (the model gets the problems back and can correct itself).
+
+### Pre-trip notes (fixed chain)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant L as LLM Service
+    participant U as User Service
+    participant T as Trip Service
+    participant M as Groq
+
+    C->>G: GraphQL tripNotes(tripId) + Bearer JWT
+    G->>L: POST /api/advice/trip-notes (+ X-User-Id)
+    L->>U: GET /api/users/me (home country)
+    L->>T: GET /api/trips/:id, /itineraries and each day
+    Note over L: checks the plan: places before the flight lands, empty days
+    alt a model is in use (not mock mode)
+        L->>M: one call, no tools, JSON only
+        M-->>L: reply
+        Note over L: zod schema (schemas.js), then the trip:<br/>bad notes are dropped, days and item ids must exist
+        opt nothing usable, or more notes dropped than kept
+            L->>M: the same messages + the reply + "did not pass validation: <problems>"
+            M-->>L: second reply, validated the same way (the one with more valid notes is used)
+        end
+    end
+    alt valid notes
+        Note over L: adds its own findings
+        L-->>G: 200 { source: llm, notes }
+    else mock mode, model call failed, or both replies invalid
+        L-->>G: 200 { source: stub, notes built from rules }
+    end
+    G-->>C: TripNotes
+```
+
+Nothing is saved. Without the User service the notes simply leave out the home country; without the Trip service
+the call fails, because there is no trip to write notes about.
 
 ## 5. Data model (one database per service)
 
@@ -177,7 +269,11 @@ erDiagram
         numeric price
         text currency
         int seats_available
-        timestamptz created_at
+        int stops
+        text source "catalog or serpapi"
+        text depart_local
+        text arrive_local
+        text external_key "a live result found again updates its row"
     }
     HOTELS {
         int id PK
@@ -190,7 +286,6 @@ erDiagram
         text currency
         numeric rating
         boolean available
-        timestamptz created_at
     }
     CAR_RENTALS {
         int id PK
@@ -203,7 +298,6 @@ erDiagram
         numeric price_per_day
         text currency
         boolean available
-        timestamptz created_at
     }
     ACTIVITIES {
         int id PK
@@ -215,7 +309,6 @@ erDiagram
         text currency
         int duration_minutes
         numeric rating
-        timestamptz created_at
     }
     ADVICE {
         int id PK
@@ -225,36 +318,76 @@ erDiagram
         text prompt
         text content
         text model
-        text source
-        timestamptz created_at
+        text source "llm, stub or user"
+        text tool_steps "JSON"
+        text flights "JSON"
+        text pending_action "JSON, a change to confirm"
     }
 ```
 
-The tables are deliberately separate databases with no foreign keys between them.
-`ADVICE.user_id` and `ADVICE.trip_id` point at users and trips owned by the trip service,
+The tables are deliberately separate databases with no foreign keys between them (each also has `created_at`).
+`ADVICE.user_id` and `ADVICE.trip_id` point at users and trips owned by other services,
 so they are plain values, not enforced references.
 
-`trip_db` (trip service) has its own foreign keys inside the one database:
+`user_db` (user service):
 
 ```mermaid
 erDiagram
-    USERS ||--o{ TRIPS : owns
+    USERS ||--o| TRAVEL_PREFERENCES : has
+    USERS {
+        int id PK
+        text first_name
+        text last_name
+        text email UK
+        text password_hash "null for Google-only accounts"
+        text google_sub UK
+        text gender
+        date date_of_birth
+        text phone
+        text country
+        text language
+        text timezone
+    }
+    TRAVEL_PREFERENCES {
+        int user_id PK, FK
+        text budget_level
+        text_array travel_styles
+    }
+```
+
+`trip_db` (trip service, the monolith) has its own foreign keys inside the one database:
+
+```mermaid
+erDiagram
+    TRIPS ||--o{ TRIP_FLIGHTS : "flights on the trip"
     TRIPS ||--|{ ITINERARIES : "one per date"
     ITINERARIES ||--o{ ITINERARY_ITEMS : "ordered by position"
     PLACES ||--o{ ITINERARY_ITEMS : "visited in"
-    USERS {
-        int id PK
-        text name
-        text email
-        text password_hash
-    }
+    TRIPS ||--o{ TRIP_MEMBERS : "people sharing costs"
+    TRIPS ||--o{ EXPENSES : has
+    TRIP_MEMBERS ||--o{ EXPENSES : "paid by"
+    EXPENSES ||--|{ EXPENSE_SHARES : "split into"
+    TRIP_MEMBERS ||--o{ EXPENSE_SHARES : owes
     TRIPS {
         int id PK
-        int owner_id FK
+        int owner_id "user id from user_db, not a FK"
         text title
         text destination
         date start_date
         date end_date
+    }
+    TRIP_FLIGHTS {
+        int id PK
+        int trip_id FK
+        int flight_id "copy of a flight_db flight"
+        text airline
+        text flight_number
+        text origin
+        text destination
+        timestamptz depart_at
+        timestamptz arrive_at
+        numeric price
+        text currency
     }
     ITINERARIES {
         int id PK
@@ -270,29 +403,59 @@ erDiagram
     }
     PLACES {
         int id PK
-        text google_place_id
+        text google_place_id UK
         text name
         text city
         text category
     }
+    TRIP_MEMBERS {
+        int id PK
+        int trip_id FK
+        text name "unique per trip, any case"
+    }
+    EXPENSES {
+        int id PK
+        int trip_id FK
+        int paid_by FK
+        text title
+        numeric amount
+        text currency
+        text category
+        date spent_on
+    }
+    EXPENSE_SHARES {
+        int expense_id PK, FK
+        int member_id PK, FK
+        numeric amount
+    }
 ```
+
+Deleting a trip removes its days, flights, members, expenses and shares. A member who paid for or shares an
+expense cannot be removed; those two foreign keys are checked at commit so that deleting the whole trip
+still cascades.
 
 ## 6. Where the pieces live
 
 ```
 Travel-Assistant/
 ├── docker-compose.yml          all containers, ports, database and cache wiring
-├── docs/ARCHITECTURE.md        this file
+├── docs/                       this file, component-diagram.svg / .png
+├── data/                       SQL dumps of the sample databases (see data/README.md)
+├── deploy/                     deployment notes (DEPLOY.md)
+├── frontend/                   React + Vite app; src/api.js is the only place that calls the gateway (GraphQL)
 └── backend/
-    ├── gateway/                routing table in src/routes.js, URLs in src/config.js, openapi.yaml
+    ├── gateway/                routing table in src/routes.js, URLs in src/config.js, src/graphql/, openapi.yaml
     ├── user-service/           accounts, login, Google sign-in and profiles (REST, src/routes.js)
-    ├── trip-service/           trips, trip flights, itineraries (hand-written; see its README.md)
+    ├── trip-service/           trips, trip flights, itineraries, places, shared expenses (hand-written; see its README.md)
     ├── flight-service/         each CRUD service has the same layout:
     ├── hotel-service/            server.js            start-up
     ├── car-rental-service/       src/resource.js      fields, filters, sample data (the only file that differs)
     ├── activity-service/         src/crud.js          generic CRUD routes and validation
-    └── llm-service/              src/llm.js           (LLM service only) Groq call
-                                  openapi.yaml, Dockerfile, package.json
+    └── llm-service/              openapi.yaml, Dockerfile, package.json
+                                (flight-service also has src/serpapi.js and src/liveSearch.js;
+                                 llm-service also has src/agent.js (both tools), src/schemas.js (zod),
+                                 src/notes.js, src/llm.js and src/mock.js)
 ```
 
 API reference: `backend/gateway/openapi.yaml` and each service's Swagger UI at `http://localhost:<port>/docs` (with `docker-compose.dev.yml`).
+GraphQL schema: `backend/gateway/src/graphql/schema.graphql` (21 queries, 23 mutations), with GraphiQL at `http://localhost:8080/graphql`.
