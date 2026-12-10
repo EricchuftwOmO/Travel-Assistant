@@ -5,7 +5,9 @@ info:
   description: 'Saved travel advice. When a new advice record is created without "content", the LLM service asks
     the language model to answer the "prompt" and stores the answer. In mock mode (AI_MOCK=true,
     or no API key) it stores a realistic sample answer (source "stub") so the service still works offline. Errors use { "error": { "code",
-    "message", "details" } }.'
+    "message", "details" } }. Every advice record belongs to one user: the /api/advice routes need X-User-Id
+    (the API gateway sets it from the login token), and a caller only sees, changes and deletes its own
+    advice. Another user''s record answers 404, the same as a missing one.'
 servers:
   - url: http://localhost:3008
     description: llm-service (published on localhost for development; other clients go through the gateway on port 8080)
@@ -117,12 +119,14 @@ paths:
         - Advice
       summary: List advices
       operationId: listAdvices
-      description: "All filters are optional and can be combined. Responses are cached in Redis (see the X-Cache
-        header: HIT or MISS)."
+      description: "Only the caller's own advice. All filters are optional and can be combined. Responses are cached
+        in Redis per user (see the X-Cache header: HIT or MISS)."
       parameters:
+        - $ref: "#/components/parameters/XUserId"
         - name: userId
           in: query
-          description: User's ID (equals)
+          deprecated: true
+          description: Ignored. The list is always the caller's own advice (X-User-Id).
           schema:
             type: string
         - name: tripId
@@ -207,14 +211,19 @@ paths:
                       $ref: "#/components/schemas/Advice"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
     post:
       tags:
         - Advice
       summary: Create a advice
       operationId: createAdvice
-      description: Send every required field. If "content" is left out, the language model writes it from "prompt"
-        (source "llm"); in mock mode a realistic sample answer is stored (source "stub"). A model failure returns 502
-        LLM_UNAVAILABLE.
+      description: Send every required field. "user_id" is set from X-User-Id; leave it out (another user's id is
+        403 FORBIDDEN). If "content" is left out, the language model writes it from "prompt" (source "llm"), reading
+        the trip as the caller; in mock mode a realistic sample answer is stored (source "stub"). A model failure
+        returns 502 LLM_UNAVAILABLE.
+      parameters:
+        - $ref: "#/components/parameters/XUserId"
       requestBody:
         required: true
         content:
@@ -235,10 +244,15 @@ paths:
                 type: string
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "502":
           $ref: "#/components/responses/BadGateway"
   /api/advice/{id}:
     parameters:
+      - $ref: "#/components/parameters/XUserId"
       - name: id
         in: path
         required: true
@@ -262,12 +276,15 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
     put:
       tags:
         - Advice
       summary: Replace a advice
       operationId: replaceAdvice
-      description: Send every required field. Optional fields left out go back to their default (or null).
+      description: Send every required field. Optional fields left out go back to their default (or null). "user_id"
+        stays the caller's; another user's id is 403 FORBIDDEN.
       requestBody:
         required: true
         content:
@@ -285,6 +302,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     patch:
       tags:
         - Advice
@@ -307,6 +328,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     delete:
       tags:
         - Advice
@@ -319,6 +344,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/advice/trip-notes:
     post:
       tags:
@@ -405,7 +432,8 @@ components:
         user_id:
           type: string
           maxLength: 50
-          example: u1
+          description: Owner, set from X-User-Id
+          example: "1"
         trip_id:
           type:
             - integer
@@ -478,13 +506,13 @@ components:
       type: object
       additionalProperties: false
       required:
-        - user_id
         - prompt
       properties:
         user_id:
           type: string
           maxLength: 50
-          example: u1
+          description: Optional. Set from X-User-Id; any other id is 403 FORBIDDEN.
+          example: "1"
         trip_id:
           type: integer
           minimum: 1
@@ -514,12 +542,13 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Any subset of the fields
+      description: Any subset of the fields. The owner cannot be changed (another user_id is 403 FORBIDDEN).
       properties:
         user_id:
           type: string
           maxLength: 50
-          example: u1
+          description: Only your own id is accepted
+          example: "1"
         trip_id:
           type: integer
           minimum: 1
@@ -643,7 +672,28 @@ components:
         generated_at:
           type: string
           format: date-time
+  parameters:
+    XUserId:
+      name: X-User-Id
+      in: header
+      required: true
+      description: The signed-in user's id, set by the API gateway from the login token (never sent by the browser)
+      schema:
+        type: integer
+        example: 1
   responses:
+    Unauthorized:
+      description: No signed-in user, i.e. no X-User-Id (UNAUTHORIZED)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: The body names another user in user_id (FORBIDDEN)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     BadRequest:
       description: Invalid or missing field or query parameter (BAD_REQUEST). "details" lists every invalid field.
       content:
@@ -658,7 +708,7 @@ components:
                 - field: name
                   message: is required
     NotFound:
-      description: Advice not found (NOT_FOUND)
+      description: Advice not found, or it belongs to another user (NOT_FOUND)
       content:
         application/json:
           schema:

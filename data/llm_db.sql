@@ -69,8 +69,8 @@ ALTER TABLE ONLY public.advice ALTER COLUMN id SET DEFAULT nextval('public.advic
 -- Data for Name: advice; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.advice (id, user_id, trip_id, topic, prompt, content, model, source, created_at) VALUES (1, 'u1', 1, 'packing', 'What should I pack for Tokyo in December?', 'Pack layers: days are cool and dry, nights near freezing. Bring a warm coat, comfortable walking shoes, and a Suica or Pasmo card for trains.', 'sample', 'user', '2026-11-09 06:16:44.472489+00');
-INSERT INTO public.advice (id, user_id, trip_id, topic, prompt, content, model, source, created_at) VALUES (2, 'u1', 2, 'food', 'Where should I eat on a Seattle weekend?', 'Start with Pike Place Market for breakfast, try Seattle-style teriyaki for lunch, and book a seafood dinner on the waterfront.', 'sample', 'user', '2026-11-09 06:16:44.473509+00');
+INSERT INTO public.advice (id, user_id, trip_id, topic, prompt, content, model, source, created_at) VALUES (1, '1', 1, 'packing', 'What should I pack for Tokyo in December?', 'Pack layers: days are cool and dry, nights near freezing. Bring a warm coat, comfortable walking shoes, and a Suica or Pasmo card for trains.', 'sample', 'user', '2026-11-09 06:16:44.472489+00');
+INSERT INTO public.advice (id, user_id, trip_id, topic, prompt, content, model, source, created_at) VALUES (2, '1', 2, 'food', 'Where should I eat on a Seattle weekend?', 'Start with Pike Place Market for breakfast, try Seattle-style teriyaki for lunch, and book a seafood dinner on the waterfront.', 'sample', 'user', '2026-11-09 06:16:44.473509+00');
 
 
 --

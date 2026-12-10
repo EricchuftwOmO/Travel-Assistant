@@ -2486,12 +2486,14 @@ paths:
         - Advice
       summary: List advices
       operationId: listAdvices
-      description: "All filters are optional and can be combined. Responses are cached in Redis (see the X-Cache
-        header: HIT or MISS)."
+      description: "Only your own advice: the gateway sends your user id (from the token) to the LLM service as
+        X-User-Id. All filters are optional and can be combined. Responses are cached in Redis per user (see the
+        X-Cache header: HIT or MISS)."
       parameters:
         - name: userId
           in: query
-          description: User's ID (equals)
+          deprecated: true
+          description: Ignored. The list is always your own advice.
           schema:
             type: string
         - name: tripId
@@ -2576,6 +2578,8 @@ paths:
                       $ref: "#/components/schemas/Advice"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/UpstreamUnavailable"
         "504":
@@ -2587,7 +2591,8 @@ paths:
         - Advice
       summary: Create a advice
       operationId: createAdvice
-      description: Send every required field. If "content" is left out, the language model writes it from "prompt"
+      description: Send every required field. "user_id" is set from your token; leave it out (another user's id is
+        403 FORBIDDEN). If "content" is left out, the language model writes it from "prompt"
         (source "llm"); in mock mode (AI_MOCK=true or no API key) a realistic sample answer is stored (source "stub"). A model failure returns 502
         LLM_UNAVAILABLE. The gateway allows 40 s for this call.
       requestBody:
@@ -2610,6 +2615,14 @@ paths:
                 type: string
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The body names another user in user_id (FORBIDDEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
           $ref: "#/components/responses/BadGateway"
         "504":
@@ -2639,6 +2652,8 @@ paths:
                 $ref: "#/components/schemas/Advice"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "502":
@@ -2652,7 +2667,8 @@ paths:
         - Advice
       summary: Replace a advice
       operationId: replaceAdvice
-      description: Send every required field. Optional fields left out go back to their default (or null).
+      description: Send every required field. Optional fields left out go back to their default (or null). The
+        advice stays yours ("user_id" of another user is 403 FORBIDDEN).
       requestBody:
         required: true
         content:
@@ -2668,6 +2684,14 @@ paths:
                 $ref: "#/components/schemas/Advice"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The body names another user in user_id (FORBIDDEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           $ref: "#/components/responses/NotFound"
         "502":
@@ -2696,6 +2720,14 @@ paths:
                 $ref: "#/components/schemas/Advice"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The body names another user in user_id (FORBIDDEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           $ref: "#/components/responses/NotFound"
         "502":
@@ -2714,6 +2746,8 @@ paths:
           description: Deleted, no content
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "502":
@@ -3904,7 +3938,8 @@ components:
         user_id:
           type: string
           maxLength: 50
-          example: u1
+          description: Owner, set from the token
+          example: "1"
         trip_id:
           type:
             - integer
@@ -3977,13 +4012,13 @@ components:
       type: object
       additionalProperties: false
       required:
-        - user_id
         - prompt
       properties:
         user_id:
           type: string
           maxLength: 50
-          example: u1
+          description: Optional. Set from your token; any other id is 403 FORBIDDEN.
+          example: "1"
         trip_id:
           type: integer
           minimum: 1
@@ -4013,12 +4048,13 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Any subset of the fields
+      description: Any subset of the fields. The owner cannot be changed (another user_id is 403 FORBIDDEN).
       properties:
         user_id:
           type: string
           maxLength: 50
-          example: u1
+          description: Only your own id is accepted
+          example: "1"
         trip_id:
           type: integer
           minimum: 1

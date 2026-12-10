@@ -682,6 +682,8 @@
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "const body = pm.response.json();",
                   "pm.test('source is user', () => pm.expect(body.source).to.eql('user'));",
+                  "pm.test('belongs to the signed-in user (from the token)', () => pm.expect(body.user_id).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('adviceOwner', body.user_id);",
                   "pm.collectionVariables.set('adviceId', body.id);"
                 ]
               }
@@ -697,7 +699,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"postman\",\n  \"trip_id\": 1,\n  \"topic\": \"packing\",\n  \"prompt\": \"What to pack?\",\n  \"content\": \"Layers and a rain jacket.\"\n}",
+              "raw": "{\n  \"trip_id\": 1,\n  \"topic\": \"packing\",\n  \"prompt\": \"What to pack?\",\n  \"content\": \"Layers and a rain jacket.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -743,7 +745,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"postman\",\n  \"topic\": \"safety\",\n  \"prompt\": \"Is Tokyo safe at night?\"\n}",
+              "raw": "{\n  \"topic\": \"safety\",\n  \"prompt\": \"Is Tokyo safe at night?\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -772,7 +774,8 @@
                 "exec": [
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "pm.test('has the two records', () => pm.expect(body.total).to.be.at.least(2));"
+                  "pm.test('has the two records', () => pm.expect(body.total).to.be.at.least(2));",
+                  "pm.test('only my advice, even when asking for userId=2', () => body.data.forEach((a) => pm.expect(a.user_id).to.eql(pm.collectionVariables.get('adviceOwner'))));"
                 ]
               }
             }
@@ -781,7 +784,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/advice?userId=postman",
+              "raw": "{{baseUrl}}/api/advice?userId=2",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -792,7 +795,8 @@
               "query": [
                 {
                   "key": "userId",
-                  "value": "postman"
+                  "value": "2",
+                  "description": "Ignored: the list is always your own advice"
                 }
               ]
             }
@@ -823,13 +827,222 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"postman\"\n}",
+              "raw": "{}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
+            "url": {
+              "raw": "{{baseUrl}}/api/advice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advice"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR: user_id of another user -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));",
+                  "pm.test('FORBIDDEN', () => pm.expect(pm.response.json().error.code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"2\",\n  \"prompt\": \"Saved as someone else?\",\n  \"content\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/advice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advice"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sign in as Bob (another user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('bobToken', pm.response.json().token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"bob@example.com\",\n  \"password\": \"Password123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR: Bob reads Alice's advice -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('NOT_FOUND, the same as a missing id', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bobToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advice/{{adviceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advice",
+                "{{adviceId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR: Bob deletes Alice's advice -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('NOT_FOUND, the same as a missing id', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bobToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/advice/{{adviceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "advice",
+                "{{adviceId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Bob's list has none of Alice's advice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"none of Alice's\", () => pm.response.json().data.forEach((a) => pm.expect(a.user_id).to.not.eql(pm.collectionVariables.get('adviceOwner'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bobToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/advice",
               "host": [
@@ -3432,6 +3645,14 @@
     },
     {
       "key": "token",
+      "value": ""
+    },
+    {
+      "key": "bobToken",
+      "value": ""
+    },
+    {
+      "key": "adviceOwner",
       "value": ""
     }
   ]

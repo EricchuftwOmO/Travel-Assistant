@@ -554,8 +554,10 @@ test('advice: the user id comes from the user service, never from the client', a
     assert.equal(list.errors, undefined);
     assert.deepEqual(list.data.myAdvice, [{ id: '1', tripId: '1', topic: 'packing', prompt: 'What to pack?', content: 'Layers.',
         source: 'user', createdAt: '2026-11-06T18:00:00.000Z' }]);
-    const listCall = new URL(seen.find((r) => r.service === 'llm').url, 'http://x');
-    assert.equal(listCall.searchParams.get('userId'), '7');
+    const listReq = seen.find((r) => r.service === 'llm');
+    assert.equal(listReq.userId, '7'); // the caller goes as X-User-Id; the LLM service lists only that user's advice
+    const listCall = new URL(listReq.url, 'http://x');
+    assert.equal(listCall.searchParams.get('userId'), null);
     assert.equal(listCall.searchParams.get('tripId'), '1');
     assert.equal(listCall.searchParams.get('sort'), 'created_at');
     assert.equal(listCall.searchParams.get('order'), 'desc');
@@ -565,7 +567,9 @@ test('advice: the user id comes from the user service, never from the client', a
     const asked = await gql('mutation { askAdvice(tripId: 1, topic: packing, prompt: "What to pack?") { id content source tripId } }');
     assert.equal(asked.errors, undefined);
     assert.deepEqual(asked.data.askAdvice, { id: '2', content: 'Pack layers.', source: 'stub', tripId: '1' });
-    assert.deepEqual(seen.find((r) => r.service === 'llm').body, { user_id: '7', trip_id: 1, topic: 'packing', prompt: 'What to pack?' });
+    const askReq = seen.find((r) => r.service === 'llm');
+    assert.equal(askReq.userId, '7'); // the LLM service sets user_id from this header
+    assert.deepEqual(askReq.body, { trip_id: 1, topic: 'packing', prompt: 'What to pack?' });
 
     // A proposed change comes back for the confirm card; nothing was added (no call to the trip service).
     seen.length = 0;
