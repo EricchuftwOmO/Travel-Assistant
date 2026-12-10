@@ -6,7 +6,7 @@ TCSS 559 Autumn 2026. A travel-planning app: a React frontend and small services
 - **User service**: accounts, login, Sign in with Google and profiles, as a **REST** API. The only service that handles tokens.
 - **Trip service**: trips, flights attached to trips, day-by-day itineraries, places.
 - **Flight, hotel, car-rental and activity services**: CRUD, filters, PostgreSQL, Redis cache.
-- **LLM service** (the AI part): an AI assistant that can search flights and propose adding one to your trip, which you confirm (tool calling) and pre-trip notes for a trip (a fixed chain).
+- **LLM service** (the AI part): an AI assistant that can search flights and propose adding one to your trip, which you confirm (tool calling) and pre-trip notes for a trip (a fixed chain), which you can save as the trip's checklist in the Trip service.
 - **API gateway**: single entry point on port 8080. Serves the **GraphQL** API the frontend uses, asks the user service to check login tokens, and routes REST requests.
 
 ## Run
@@ -136,6 +136,9 @@ curl "http://localhost:8080/api/hotels?city=Tokyo&minStars=4&maxPrice=200"
 TOKEN=<token from login>
 curl -X POST http://localhost:8080/api/advice/trip-notes -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -d '{"trip_id":1}'
+# ...then save those checked notes (the "id" from the answer) as the trip's checklist in the Trip service
+curl -X POST http://localhost:8080/api/advice/trip-notes/<id>/checklist -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8080/api/trips/1/checklist -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Test
@@ -145,10 +148,10 @@ curl -X POST http://localhost:8080/api/advice/trip-notes -H "Authorization: Bear
 npx newman run tests/Travel-Assistant.postman_collection.json -e tests/local.postman_environment.json
 
 # Unit tests (Node 22+, no database needed)
-(cd backend/gateway && npm install && npm test)        # 47 tests
-(cd backend/llm-service && npm install && npm test)    # 53 tests
+(cd backend/gateway && npm install && npm test)        # 59 tests
+(cd backend/llm-service && npm install && npm test)    # 58 tests
 (cd backend/user-service && npm install && npm test)   # REST routes, Google sign-in and profile validation
-(cd backend/trip-service && npm install && npm test)   # 32 tests (Google Places client with retries, expenses, batch reads)
+(cd backend/trip-service && npm install && npm test)   # 37 tests (Google Places client with retries, expenses, batch reads, checklist)
 ```
 
 ## Data

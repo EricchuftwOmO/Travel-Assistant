@@ -140,7 +140,13 @@ Errors: `{ "error": { "code", "message", "details" } }`. A `400` lists every bad
   kept, it sends the reply back to the model **once** with the problems listed and uses the reply with more valid
   notes. It always keeps its own findings. In mock mode, when the model call fails,
   or when the second reply is invalid too, the notes come from rules over the same data (`source: "stub"`).
-  Nothing is saved. Invalid replies, retries and retries that passed are counted in `GET /metrics` (`validation`).
+  The checked notes are stored in `llm_db` (`trip_notes`, `src/notesStore.js`) and returned with their `id`; nothing on
+  the trip changes yet. Invalid replies, retries and retries that passed are counted in `GET /metrics` (`validation`).
+- `POST /api/advice/trip-notes/:id/checklist` (GraphQL `saveTripNotesToChecklist`) is the chain's last step, run when
+  the traveler confirms in the app: the LLM service loads the stored notes (the caller's own, otherwise 404) and
+  sends them to the trip service (`POST /api/trips/:id/checklist`, as the caller), which validates them again and
+  keeps them as the trip's checklist. Titles the trip already has are skipped, so saving twice adds nothing. A trip
+  service that is down or refuses the notes is a `502`. Every step of the chain is logged with its time.
 
 ## Changing a service
 

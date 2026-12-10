@@ -65,7 +65,7 @@ flowchart TB
 
     llm -->|"search_flights tool (at most 2 calls)"| flight
     llm -->|"pre-trip notes: home country"| user
-    llm -->|"pre-trip notes: trip, flights, days<br/>add_flight_to_trip: read the trip as the caller"| trip
+    llm -->|"pre-trip notes: trip, flights, days, then (after you confirm) the checklist<br/>add_flight_to_trip: read the trip as the caller"| trip
 
     groq["GROQ API<br/>language model openai/gpt-oss-20b"]:::external
     serpapi["SERPAPI<br/>Google Flights, live one-way prices"]:::external
@@ -88,7 +88,9 @@ from PostgreSQL instead. (The LLM service has the same cache code, but Compose d
 
 **The AI component is the LLM service.** It has two chains, and calls other services directly (not through the gateway):
 - **Pre-trip notes (fixed chain):** the code reads the traveler from the User service and the trip from the Trip
-  service, checks the plan, asks Groq once (no tools) for JSON notes and checks them. Nothing is saved.
+  service, checks the plan, asks Groq once (no tools) for JSON notes and checks them. The checked notes are kept in
+  `llm_db`; when the traveler confirms, the LLM service hands exactly those notes to the Trip service, which keeps them
+  as the trip's checklist.
 - **AI assistant (tool-calling chain):** Groq decides which of two tools to call: `search_flights` (the Flight
   service, at most twice per question) and `add_flight_to_trip`, which reads the trip from the Trip service as the
   caller and only proposes the change; the user confirms it in the app. The answer is saved in `llm_db`.
@@ -244,15 +246,30 @@ sequenceDiagram
     end
     alt valid notes
         Note over L: adds its own findings
-        L-->>G: 200 { source: llm, notes }
     else mock mode, model call failed, or both replies invalid
-        L-->>G: 200 { source: stub, notes built from rules }
+        Note over L: notes built from rules (source stub)
     end
-    G-->>C: TripNotes
+    Note over L: stores the checked notes in llm_db (trip_notes) for this user and trip
+    L-->>G: 200 { id, source, notes }
+    G-->>C: TripNotes (nothing on the trip has changed)
+
+    Note over C: the traveler reads the notes and confirms "Save to checklist"
+    C->>G: GraphQL saveTripNotesToChecklist(notesId) + Bearer JWT
+    G->>L: POST /api/advice/trip-notes/:id/checklist (+ X-User-Id)
+    Note over L: loads the stored notes (only the caller's, otherwise 404)
+    L->>T: POST /api/trips/:id/checklist { items } (+ X-User-Id)
+    Note over T: validates the items again, skips titles the trip already has
+    T-->>L: 201 { added, skipped, items }
+    L-->>G: 201 { added, skipped, items }
+    G-->>C: ChecklistSaveResult
 ```
 
-Nothing is saved. Without the User service the notes simply leave out the home country; without the Trip service
-the call fails, because there is no trip to write notes about.
+The model's validated output is what reaches the next service: the browser sends only the notes' id, so the Trip
+service gets the notes the code checked, never notes edited in the page. Getting notes changes nothing; the write
+waits for the traveler to confirm (human in the loop), and saving the same notes twice adds nothing. Each step is
+logged with its result and time (`[notes] trip 4: trip-service POST checklist (notes 1) -> 201, added 11, skipped 0 in 29 ms`).
+Without the User service the notes simply leave out the home country; without the Trip service the call fails,
+because there is no trip to write notes about (and saving answers 502, leaving the notes unsaved).
 
 ## 5. Data model (one database per service)
 
@@ -323,12 +340,21 @@ erDiagram
         text flights "JSON"
         text pending_action "JSON, a change to confirm"
     }
+    TRIP_NOTES {
+        int id PK
+        int user_id
+        int trip_id
+        jsonb notes "validated pre-trip notes"
+        text source "llm or stub"
+        timestamptz saved_at "when sent to the checklist"
+    }
 ```
 
 The tables are deliberately separate databases with no foreign keys between them (each also has `created_at`).
 `ADVICE.user_id` and `ADVICE.trip_id` point at users and trips owned by other services,
 so they are plain values, not enforced references. The LLM service sets `ADVICE.user_id` from the gateway's
 `X-User-Id` header and only lets that user read, change or delete the row (another user's row is 404).
+`TRIP_NOTES` works the same way: only the user who asked for the notes can send them to the checklist.
 
 `user_db` (user service):
 
@@ -369,6 +395,7 @@ erDiagram
     TRIP_MEMBERS ||--o{ EXPENSES : "paid by"
     EXPENSES ||--|{ EXPENSE_SHARES : "split into"
     TRIP_MEMBERS ||--o{ EXPENSE_SHARES : owes
+    TRIPS ||--o{ TRIP_CHECKLIST_ITEMS : "pre-trip checklist"
     TRIPS {
         int id PK
         int owner_id "user id from user_db, not a FK"
@@ -429,9 +456,19 @@ erDiagram
         int member_id PK, FK
         numeric amount
     }
+    TRIP_CHECKLIST_ITEMS {
+        int id PK
+        int trip_id FK
+        text category
+        text priority "high, medium or low"
+        text title "unique per trip, any case"
+        text detail
+        int day_number "the trip day it is about, or null"
+        boolean done
+    }
 ```
 
-Deleting a trip removes its days, flights, members, expenses and shares. A member who paid for or shares an
+Deleting a trip removes its days, flights, members, expenses, shares and checklist. A member who paid for or shares an
 expense cannot be removed; those two foreign keys are checked at commit so that deleting the whole trip
 still cascades.
 

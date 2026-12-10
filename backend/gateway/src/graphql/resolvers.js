@@ -203,6 +203,16 @@ const resolvers = {
             return true;
         },
 
+        // The pre-trip notes chain's last step: the LLM service hands the notes it stored to the Trip Service.
+        saveTripNotesToChecklist: (_p, { notesId }, ctx) =>
+            asUserMutation(ctx, 'llm', { method: 'POST', path: `/api/advice/trip-notes/${encodeURIComponent(notesId)}/checklist` }),
+        setChecklistItemDone: (_p, { tripId, itemId, done }, ctx) =>
+            asUserMutation(ctx, 'trip', { method: 'PATCH', path: `${tripPath(tripId)}/checklist/${encodeURIComponent(itemId)}`, body: { done } }),
+        removeChecklistItem: async (_p, { tripId, itemId }, ctx) => {
+            await asUserMutation(ctx, 'trip', { method: 'DELETE', path: `${tripPath(tripId)}/checklist/${encodeURIComponent(itemId)}` });
+            return true;
+        },
+
         // The LLM service sets user_id from X-User-Id, and reads the trip as that user.
         askAdvice: (_p, { tripId, topic, prompt }, ctx) =>
             asUserMutation(ctx, 'llm', {
@@ -246,6 +256,7 @@ const resolvers = {
             (await asUser(ctx, 'trip', { path: expensePath(trip.id), query: args })) ?? [],
         balances: async (trip, _a, ctx) =>
             (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/balances` }))?.currencies ?? [],
+        checklist: async (trip, _a, ctx) => (await asUser(ctx, 'trip', { path: `${tripPath(trip.id)}/checklist` })) ?? [],
     },
 
     // A day from the list has placeCount only; its places are read on demand, all days of the query in one

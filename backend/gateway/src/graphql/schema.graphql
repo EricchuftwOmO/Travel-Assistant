@@ -86,7 +86,8 @@ type Query {
   myAdvice(tripId: ID, topic: AdviceTopic, limit: Int): [Advice!]!
   """
   Pre-trip notes for one of your trips. A fixed chain: the LLM service reads your profile (User Service) and the
-  trip (Trip Service), checks the plan, asks the model once (no tools) for JSON notes and checks them. Nothing is saved.
+  trip (Trip Service), checks the plan, asks the model once (no tools) for JSON notes and checks them. The checked
+  notes are kept by the LLM service under their id; nothing changes on the trip until you run saveTripNotesToChecklist.
   """
   tripNotes(tripId: ID!): TripNotes!
 
@@ -203,6 +204,8 @@ type Trip {
   expenses(category: ExpenseCategory): [Expense!]!
   "Who paid what and who owes whom, one entry per currency used"
   balances: [CurrencyBalance!]!
+  "Pre-trip checklist: notes kept from the pre-trip notes chain, open items and the most important first"
+  checklist: [ChecklistItem!]!
 }
 
 # ---------- Accounts (User Service) ----------
@@ -570,6 +573,8 @@ type TripNote {
 }
 
 type TripNotes {
+  "The stored notes, for saveTripNotesToChecklist. Null when the server could not keep them."
+  id: ID
   tripId: ID!
   destination: String!
   startDate: String
@@ -580,6 +585,29 @@ type TripNotes {
   source: AdviceSource!
   model: String
   generatedAt: String!
+}
+
+"One item of a trip's pre-trip checklist (Trip Service)"
+type ChecklistItem {
+  id: ID!
+  tripId: ID!
+  category: NoteCategory!
+  priority: NotePriority!
+  title: String!
+  detail: String!
+  "The trip day the item is about, if any"
+  day: Int
+  done: Boolean!
+  createdAt: String!
+}
+
+"What saveTripNotesToChecklist did, and the checklist as it is now"
+type ChecklistSaveResult {
+  "Notes added to the checklist"
+  added: Int!
+  "Notes the checklist already had (same title), left as they were"
+  skipped: Int!
+  items: [ChecklistItem!]!
 }
 
 extend type Mutation {
@@ -613,6 +641,16 @@ extend type Mutation {
   "Replace an expense, shares included"
   updateExpense(tripId: ID!, expenseId: ID!, input: ExpenseInput!): Expense!
   deleteExpense(tripId: ID!, expenseId: ID!): Boolean!
+
+  """
+  The last step of the pre-trip notes chain, after you confirm in the app: the LLM service sends the notes it checked
+  (by the id from tripNotes, never notes from the browser) to the Trip Service, which keeps them as the trip's
+  checklist. Saving again adds only notes the checklist does not have. NOT_FOUND for notes that are not yours.
+  """
+  saveTripNotesToChecklist(notesId: ID!): ChecklistSaveResult!
+  "Tick or untick a checklist item (the owner or a member of the trip)"
+  setChecklistItemDone(tripId: ID!, itemId: ID!, done: Boolean!): ChecklistItem!
+  removeChecklistItem(tripId: ID!, itemId: ID!): Boolean!
 
   "Ask the AI assistant; the answer is saved and returned. The advice belongs to the signed-in user."
   askAdvice(tripId: ID, topic: AdviceTopic, prompt: String!): Advice!

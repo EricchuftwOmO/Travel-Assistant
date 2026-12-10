@@ -52,6 +52,10 @@ query {
   (null when Google finds nothing; the Google ones fail with a 503 error while no Google Places key is set).
 - **Advice (LLM Service, login required):** `myAdvice(tripId, topic, limit)` (newest first) and `askAdvice(tripId, topic, prompt)`.
   There is no user id argument: the gateway adds the id the user service reports, so nobody can read or write another user's advice.
+- **Pre-trip notes and checklist (login required):** `tripNotes(tripId)` runs the LLM service's fixed chain and returns
+  the checked notes with an `id`; `saveTripNotesToChecklist(notesId)` asks the LLM service to hand those stored notes to
+  the Trip Service (the chain's last step, after the user confirms). `Trip.checklist`, `setChecklistItemDone` and
+  `removeChecklistItem` go to the Trip Service.
 - Ids are `ID` values (strings) and are converted to numbers for the services. A mutation on a missing trip, day or item
   fails with `NOT_FOUND`; a bad request with `BAD_USER_INPUT` (field problems in `extensions.details`); a refused change with `CONFLICT`.
   All REST routes still work too (the Postman collection uses them); the frontend only uses GraphQL.
@@ -126,7 +130,7 @@ asks for it every 5 seconds.
 cd backend/gateway
 npm install
 npm start        # defaults work locally; see .env.example
-npm test         # 57 tests with stub services
+npm test         # 59 tests with stub services
 ```
 
 In `docker-compose.yml` the gateway is the only service with a public port.

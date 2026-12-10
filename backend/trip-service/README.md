@@ -9,6 +9,7 @@ The Travel Assistant service for trips, the flights attached to them, and day-by
 - **Search and filtering:** find trips by a keyword in the title, list upcoming or past trips, or combine both.
 - **Day-by-day itineraries:** every trip gets one day per date automatically. Add a place at any position, reorder a day, remove one place, or clear a whole day.
 - **Places:** browse sample places by city and category to add to an itinerary.
+- **Pre-trip checklist:** notes saved from the LLM service's pre-trip notes chain, which the owner and members can tick off.
 - **Consistent data:** multi-step changes run in database transactions, and a trip cannot be shortened in a way that would delete planned places.
 - **Data privacy:** every trip query is scoped to the signed-in user (the gateway checks the login with the user service and sends `X-User-Id`).
 - **Validation and errors:** consistent JSON error responses with meaningful HTTP status codes.
@@ -110,6 +111,10 @@ curl "http://localhost:8080/api/trips?search=japan&status=upcoming" \
 | PUT | `/api/trips/:tripId/itineraries/:dayNumber/items/order` | Reorder a day's places | Yes |
 | GET | `/api/trips/:tripId/itineraries/:dayNumber/items/:itemId` | Get one itinerary item | Yes |
 | DELETE | `/api/trips/:tripId/itineraries/:dayNumber/items/:itemId` | Remove one place from a day | Yes |
+| GET | `/api/trips/:tripId/checklist` | List the trip's checklist, open items and the most important first | Yes |
+| POST | `/api/trips/:tripId/checklist` | Add items (`{ "items": [{ category, priority, title, detail, day }] }`, 1 to 30); titles the trip already has are skipped. Answers `{ added, skipped, items }`. Sent by the LLM service after the traveler confirms | Yes |
+| PATCH | `/api/trips/:tripId/checklist/:itemId` | Tick or untick an item (`{ "done": true }`) | Yes |
+| DELETE | `/api/trips/:tripId/checklist/:itemId` | Remove an item | Yes |
 | GET | `/api/places` | List places, with optional `city` and `category` filters | Yes |
 
 Example: add the place with ID 5 as the second stop of day 1, then put day 1 in a new order:
@@ -198,7 +203,7 @@ The data in `src/data/seed.sql` is simulated. It contains 15 trips (owned by the
   `GOOGLE_PLACES_API_KEY` is set. Calls to Google have a 4 s budget, are retried with exponential backoff on timeouts,
   network errors, 429 and 5xx, and fall back to the last answer for the same search when Google is down
   (see `backend/README.md`).
-- Each trip has one owner, who can share it with member accounts (members read it and manage its expenses).
+- Each trip has one owner, who can share it with member accounts (members read it and manage its expenses and checklist).
 - Deleting an account also deletes that account's trips.
 - A trip in progress counts as `upcoming` until its end date has passed, based on the database server's current date.
 - Passwords cannot be changed after registration.

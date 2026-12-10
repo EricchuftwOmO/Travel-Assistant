@@ -54,3 +54,20 @@ ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS user_id INTEGER;
 ALTER TABLE trip_members ADD COLUMN IF NOT EXISTS email TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS trip_members_trip_user_key ON trip_members (trip_id, user_id) WHERE user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS trip_members_user_id_idx ON trip_members (user_id) WHERE user_id IS NOT NULL;
+
+-- Pre-trip checklist: notes the traveler chose to keep. The LLM service's pre-trip notes chain hands its
+-- validated notes over (POST /trips/:id/checklist) after the traveler confirms. A title is kept once per
+-- trip, so saving the notes again adds only the new ones. day_number is the trip day a note is about.
+CREATE TABLE IF NOT EXISTS trip_checklist_items (
+  id         SERIAL PRIMARY KEY,
+  trip_id    INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  category   TEXT NOT NULL,
+  priority   TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')),
+  title      TEXT NOT NULL,
+  detail     TEXT NOT NULL,
+  day_number INTEGER CHECK (day_number >= 1),
+  done       BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS trip_checklist_items_trip_title_key ON trip_checklist_items (trip_id, lower(title));
