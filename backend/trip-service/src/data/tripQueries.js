@@ -64,14 +64,6 @@ const readableTripIds = async (ids, userId) => {
 };
 
 // The lookups below are scoped by owner_id: only the owner changes or deletes a trip.
-const findTrip = async (id, ownerId) => {
-  const { rows } = await db.query(
-    `SELECT ${TRIP_COLUMNS} FROM trips WHERE id = $1 AND owner_id = $2`,
-    [id, ownerId]
-  );
-  return rows[0] || null;
-};
-
 const updateTrip = async (
   id,
   ownerId,
@@ -118,7 +110,6 @@ module.exports = {
   listTrips,
   findAccessibleTrip,
   readableTripIds,
-  findTrip,
   updateTrip,
   deleteTrip,
   deleteTripsByOwner,

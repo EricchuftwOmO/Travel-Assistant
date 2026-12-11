@@ -4,20 +4,18 @@ const CATEGORIES = ['sightseeing', 'food', 'outdoors', 'museum', 'nightlife', 's
 
 module.exports = {
     name: 'Activity',
-    tag: 'Activities',
     path: '/api/activities',
     table: 'activities',
     dbName: 'activity_db',
-    description: 'Things to do at a destination. Cached in Redis for GET requests.',
     fields: {
-        name: { type: 'string', required: true, example: 'Senso-ji Temple' },
-        city: { type: 'string', required: true, example: 'Tokyo' },
-        category: { type: 'enum', values: CATEGORIES, required: true, example: 'sightseeing' },
-        description: { type: 'text', example: "Tokyo's oldest temple, with a lively market street leading to it." },
-        price: { type: 'number', min: 0, default: 0, description: 'Cost per person (0 = free)', example: 0 },
-        currency: { type: 'string', maxLength: 3, default: 'USD', example: 'USD' },
-        duration_minutes: { type: 'integer', min: 1, example: 90 },
-        rating: { type: 'number', min: 0, max: 5, example: 4.7 },
+        name: { type: 'string', required: true },
+        city: { type: 'string', required: true },
+        category: { type: 'enum', values: CATEGORIES, required: true },
+        description: { type: 'text' },
+        price: { type: 'number', min: 0, default: 0, description: 'Cost per person (0 = free)' },
+        currency: { type: 'string', maxLength: 3, default: 'USD' },
+        duration_minutes: { type: 'integer', min: 1 },
+        rating: { type: 'number', min: 0, max: 5 },
     },
     filters: [
         { param: 'city', column: 'city', op: 'ieq', description: 'City name' },

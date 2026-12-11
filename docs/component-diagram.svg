@@ -26,7 +26,7 @@
   <!-- Client -->
   <rect x="380" y="88" width="560" height="70" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="1.5"/>
   <text x="660" y="114" text-anchor="middle" class="h">React Frontend (Vite + nginx, :5173)</text>
-  <text x="660" y="134" text-anchor="middle" class="s">Login · Flight Search · My Trips · Trip Details (notes, expenses) · Profile · AI chat</text>
+  <text x="660" y="134" text-anchor="middle" class="s">Login · Flight Search · My Trips · Trip Details (notes, expenses) · Profile · Dashboard · AI chat</text>
   <text x="660" y="150" text-anchor="middle" class="xs">uses only the gateway's GraphQL API</text>
 
   <!-- Gateway -->
@@ -34,7 +34,7 @@
   <text x="58" y="224" class="h" fill="#4c1d95">API Gateway (Node/Express, :8080), the single entry point</text>
   <rect x="58" y="236" width="420" height="80" rx="8" fill="#ede9fe" stroke="#7c3aed"/>
   <text x="268" y="260" text-anchor="middle" class="h">GraphQL microservice  POST /graphql</text>
-  <text x="268" y="280" text-anchor="middle" class="s">graphql-yoga · schema.graphql (21 queries, 23 mutations)</text>
+  <text x="268" y="280" text-anchor="middle" class="s">graphql-yoga · schema.graphql (21 queries, 26 mutations)</text>
   <text x="268" y="298" text-anchor="middle" class="xs">resolvers call the REST services below and join their data</text>
   <rect x="494" y="236" width="300" height="80" rx="8" fill="#ede9fe" stroke="#7c3aed"/>
   <text x="644" y="260" text-anchor="middle" class="h">REST reverse proxy  /api/*</text>
@@ -76,7 +76,7 @@
   <text x="277" y="479" text-anchor="middle" class="s">REST · :3001</text>
   <text x="277" y="497" text-anchor="middle" class="xs">trips, flights on trips,</text>
   <text x="277" y="512" text-anchor="middle" class="xs">itineraries, places,</text>
-  <text x="277" y="527" text-anchor="middle" class="xs">shared expenses</text>
+  <text x="277" y="527" text-anchor="middle" class="xs">expenses, checklist</text>
   <text x="277" y="545" text-anchor="middle" class="xs">PostgreSQL: trip_db</text>
 
   <!-- Flight -->

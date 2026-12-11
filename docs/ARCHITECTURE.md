@@ -477,7 +477,8 @@ still cascades.
 ```
 Travel-Assistant/
 ├── docker-compose.yml          all containers, ports, database and cache wiring
-├── docs/                       this file, component-diagram.svg / .png
+├── package.json                npm workspaces: one npm install for every service and the frontend
+├── docs/                       this file, component-diagram.svg / .png, ai-compositions.md, graphql/example-queries.md
 ├── data/                       SQL dumps of the sample databases (see data/README.md)
 ├── deploy/                     deployment notes (DEPLOY.md)
 ├── frontend/                   React + Vite app; src/api.js is the only place that calls the gateway (GraphQL)

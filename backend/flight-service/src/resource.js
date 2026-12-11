@@ -2,29 +2,23 @@
 
 module.exports = {
     name: 'Flight',
-    tag: 'Flights',
     path: '/api/flights',
     table: 'flights',
     dbName: 'flight_db',
-    description:
-        'Flights a traveler can pick for a trip. Cached in Redis for GET requests. A search with origin, destination ' +
-        'and a future departDate also asks Google Flights (SerpApi) when SERPAPI_API_KEY is set, and stores those ' +
-        'results here (source "serpapi"). If the live search fails, the stored catalog answers; the X-Flight-Source ' +
-        'header says which happened (live, live-cached, fallback or catalog).',
     fields: {
-        airline: { type: 'string', required: true, example: 'Alaska Airlines' },
-        flight_number: { type: 'string', required: true, maxLength: 10, example: 'AS 21' },
-        origin: { type: 'string', required: true, maxLength: 3, description: 'Origin airport code', example: 'SEA' },
-        destination: { type: 'string', required: true, maxLength: 3, description: 'Destination airport code', example: 'HND' },
-        depart_at: { type: 'datetime', required: true, example: '2026-12-01T10:15:00Z' },
-        arrive_at: { type: 'datetime', required: true, example: '2026-12-02T14:05:00Z' },
-        price: { type: 'number', required: true, min: 0, description: 'Price per passenger', example: 845.5 },
-        currency: { type: 'string', maxLength: 3, default: 'USD', example: 'USD' },
-        seats_available: { type: 'integer', min: 0, default: 0, description: 'Empty for live results (Google Flights does not say)', example: 12 },
-        stops: { type: 'integer', min: 0, default: 0, description: 'Number of stops (0 = nonstop)', example: 0 },
+        airline: { type: 'string', required: true },
+        flight_number: { type: 'string', required: true, maxLength: 10 },
+        origin: { type: 'string', required: true, maxLength: 3, description: 'Origin airport code' },
+        destination: { type: 'string', required: true, maxLength: 3, description: 'Destination airport code' },
+        depart_at: { type: 'datetime', required: true },
+        arrive_at: { type: 'datetime', required: true },
+        price: { type: 'number', required: true, min: 0, description: 'Price per passenger' },
+        currency: { type: 'string', maxLength: 3, default: 'USD' },
+        seats_available: { type: 'integer', min: 0, default: 0, description: 'Empty for live results (Google Flights does not say)' },
+        stops: { type: 'integer', min: 0, default: 0, description: 'Number of stops (0 = nonstop)' },
         source: { type: 'enum', values: ['catalog', 'serpapi'], default: 'catalog', readOnly: true, description: 'catalog = our own data, serpapi = a live Google Flights result' },
-        depart_local: { type: 'string', readOnly: true, description: 'Local departure time at the origin airport (live results)', example: '2027-01-28 10:15' },
-        arrive_local: { type: 'string', readOnly: true, description: 'Local arrival time at the destination airport (live results)', example: '2027-01-29 14:05' },
+        depart_local: { type: 'string', readOnly: true, description: 'Local departure time at the origin airport (live results)' },
+        arrive_local: { type: 'string', readOnly: true, description: 'Local arrival time at the destination airport (live results)' },
         external_key: { type: 'string', readOnly: true, unique: true, description: 'Identifies a live result, so finding it again updates its row' },
     },
     filters: [

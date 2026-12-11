@@ -14,8 +14,6 @@ servers:
 tags:
   - name: Advice
   - name: Health
-  - name: Planned
-    description: Designed for Phase III; not implemented yet
 paths:
   /health:
     get:
