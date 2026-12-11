@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Travel Planner API
+  title: Travel Assistant - Trip Service (monolith)
   version: 1.0.0
   license:
     name: ISC

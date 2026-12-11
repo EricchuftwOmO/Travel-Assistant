@@ -1,0 +1,27 @@
+{
+  "name": "travel-assistant",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Travel Assistant (TCSS 559 Autumn 2026): one npm install here installs every service and the frontend.",
+  "workspaces": [
+    "backend/gateway",
+    "backend/user-service",
+    "backend/trip-service",
+    "backend/flight-service",
+    "backend/hotel-service",
+    "backend/car-rental-service",
+    "backend/activity-service",
+    "backend/llm-service",
+    "frontend"
+  ],
+  "scripts": {
+    "install-all": "npm install",
+    "test": "npm test --workspaces --if-present",
+    "build:frontend": "npm run build --workspace frontend",
+    "start:docker": "docker compose up --build",
+    "stop:docker": "docker compose down"
+  },
+  "engines": {
+    "node": ">=22.9"
+  }
+}

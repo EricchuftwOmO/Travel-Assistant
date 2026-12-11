@@ -4,22 +4,15 @@ const TOPICS = ['general', 'packing', 'food', 'safety', 'budget', 'itinerary'];
 
 module.exports = {
     name: 'Advice',
-    tag: 'Advice',
     path: '/api/advice',
     table: 'advice',
     dbName: 'llm_db',
-    description:
-        'Saved travel advice. When a new advice record is created without "content", the LLM service asks the ' +
-        'language model to answer the "prompt" and stores the answer. In mock mode (AI_MOCK=true, or no API key) ' +
-        'it stores a realistic sample answer instead (source "stub"), so the service still works offline. ' +
-        'Every record belongs to one user: each route needs X-User-Id (the gateway sets it from the login token), ' +
-        'and a caller only sees, changes and deletes its own advice.',
     fields: {
-        user_id: { type: 'string', required: true, maxLength: 50, description: 'Owner. Set from X-User-Id (the caller); leave it out', example: '1' },
-        trip_id: { type: 'integer', min: 1, description: 'Trip this advice is about (optional)', example: 1 },
-        topic: { type: 'enum', values: TOPICS, default: 'general', example: 'packing' },
-        prompt: { type: 'text', required: true, maxLength: 1000, description: 'The question to ask the LLM', example: 'What should I pack for Tokyo in December?' },
-        content: { type: 'text', description: 'The answer. Leave out on create to have the LLM write it.', example: 'Pack layers: it is cold but dry. Bring a warm coat, comfortable shoes, and a Suica card.' },
+        user_id: { type: 'string', required: true, maxLength: 50, description: 'Owner. Set from X-User-Id (the caller); leave it out' },
+        trip_id: { type: 'integer', min: 1, description: 'Trip this advice is about (optional)' },
+        topic: { type: 'enum', values: TOPICS, default: 'general' },
+        prompt: { type: 'text', required: true, maxLength: 1000, description: 'The question to ask the LLM' },
+        content: { type: 'text', description: 'The answer. Leave out on create to have the LLM write it.' },
         model: { type: 'string', readOnly: true, description: 'Model that wrote the content (set by the service)' },
         source: { type: 'enum', values: ['llm', 'stub', 'user'], readOnly: true, description: 'llm = model answer, stub = sample answer from mock mode (AI_MOCK=true or no API key), user = content supplied by the caller' },
         tool_steps: { type: 'text', readOnly: true, description: 'JSON list of the tool calls the model made, e.g. [{"tool":"search_flights","summary":"Searched flights SEA → NRT on 2026-12-25 (live): 7 found","count":7}]' },

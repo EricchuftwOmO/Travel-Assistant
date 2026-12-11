@@ -1,7 +1,7 @@
 # Deployment
 
-Everything runs in containers, with Docker Compose or Kubernetes (see the end). Each service has its own `Dockerfile` and `.dockerignore` under `backend/`
-(`deploy/Dockerfile` is a copy of one for reference). `docker-compose.yml` starts the whole system.
+Everything runs in containers, with Docker Compose or Kubernetes (see the end). Each service has its own `Dockerfile` and `.dockerignore` under `backend/`.
+`docker-compose.yml` starts the whole system.
 
 ## Build and run
 
